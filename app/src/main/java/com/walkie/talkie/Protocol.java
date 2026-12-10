@@ -1,0 +1,112 @@
+package com.walkie.talkie;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Arrays;
+
+import javax.crypto.Cipher;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.PBEKeySpec;
+import javax.crypto.spec.SecretKeySpec;
+
+/** Encrypted packet format and voice compression. Plain Java, so it can be tested on a PC. */
+final class Protocol {
+    static final byte AUDIO = 1;
+    static final byte HERE = 2;
+    static final byte END = 3;
+    static final byte BYE = 4;
+
+    private static final int NONCE = 12;
+    private static final int MAX_PACKET = 8192;
+
+    static final class Packet {
+        byte type;
+        long sender;
+        int seq;
+        String name;
+        byte[] audio;
+    }
+
+    private final SecretKeySpec key;
+    private final SecureRandom random = new SecureRandom();
+    /** Relay topic derived from the key, so the relay never sees the channel name. */
+    final String topic;
+
+    Protocol(String channel, String passphrase) throws GeneralSecurityException {
+        byte[] salt = ("walkie-v1:" + channel).getBytes(StandardCharsets.UTF_8);
+        PBEKeySpec spec = new PBEKeySpec(passphrase.toCharArray(), salt, 200_000, 256);
+        byte[] raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+        key = new SecretKeySpec(raw, "AES");
+
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        sha.update("topic".getBytes(StandardCharsets.UTF_8));
+        byte[] digest = sha.digest(raw);
+        StringBuilder t = new StringBuilder("walkie/");
+        for (int i = 0; i < 16; i++) t.append(String.format("%02x", digest[i] & 0xff));
+        topic = t.toString();
+    }
+
+    byte[] seal(byte type, long sender, int seq, String name, byte[] audio, int audioLength)
+            throws GeneralSecurityException {
+        byte[] n = name.getBytes(StandardCharsets.UTF_8);
+        if (n.length > 60) n = Arrays.copyOf(n, 60);
+        ByteBuffer plain = ByteBuffer.allocate(1 + 8 + 4 + 1 + n.length + audioLength);
+        plain.put(type).putLong(sender).putInt(seq).put((byte) n.length).put(n);
+        if (audioLength > 0) plain.put(audio, 0, audioLength);
+
+        byte[] nonce = new byte[NONCE];
+        random.nextBytes(nonce);
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, nonce));
+        byte[] sealed = c.doFinal(plain.array());
+        return ByteBuffer.allocate(NONCE + sealed.length).put(nonce).put(sealed).array();
+    }
+
+    /** Returns null for anything that was not sealed with this channel's key. */
+    Packet open(byte[] data) {
+        if (data == null || data.length <= NONCE + 16 || data.length > MAX_PACKET) return null;
+        try {
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, data, 0, NONCE));
+            ByteBuffer b = ByteBuffer.wrap(c.doFinal(data, NONCE, data.length - NONCE));
+            Packet p = new Packet();
+            p.type = b.get();
+            p.sender = b.getLong();
+            p.seq = b.getInt();
+            byte[] n = new byte[b.get() & 0xff];
+            b.get(n);
+            p.name = new String(n, StandardCharsets.UTF_8);
+            p.audio = new byte[b.remaining()];
+            b.get(p.audio);
+            return p;
+        } catch (GeneralSecurityException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    // G.711 mu-law: 16-bit samples to 8 bits, good enough for voice.
+    static byte encode(short sample) {
+        int s = sample;
+        int sign = 0;
+        if (s < 0) {
+            s = -s;
+            sign = 0x80;
+        }
+        s = Math.min(s, 32635) + 0x84;
+        int exponent = 7;
+        for (int mask = 0x4000; (s & mask) == 0 && exponent > 0; mask >>= 1) exponent--;
+        int mantissa = (s >> (exponent + 3)) & 0x0f;
+        return (byte) ~(sign | (exponent << 4) | mantissa);
+    }
+
+    static short decode(byte value) {
+        int u = ~value & 0xff;
+        int s = (((u & 0x0f) << 3) + 0x84) << ((u & 0x70) >> 4);
+        s -= 0x84;
+        return (short) ((u & 0x80) != 0 ? -s : s);
+    }
+}

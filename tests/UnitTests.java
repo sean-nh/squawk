@@ -1,0 +1,80 @@
+package com.walkie.talkie;
+
+import java.util.Arrays;
+import java.util.Random;
+
+/** Encryption, audio compression and invite codes. Runs on a PC. */
+public class UnitTests {
+    static int failed;
+
+    static void check(boolean ok, String what) {
+        System.out.println((ok ? "PASS " : "FAIL ") + what);
+        if (!ok) failed++;
+    }
+
+    public static void main(String[] args) throws Exception {
+        Protocol a = new Protocol("family", "correct horse");
+        Protocol b = new Protocol("family", "correct horse");
+        Protocol wrongPass = new Protocol("family", "wrong horse!");
+        Protocol wrongChannel = new Protocol("work", "correct horse");
+
+        byte[] audio = new byte[1600];
+        new Random(1).nextBytes(audio);
+        byte[] sealed = a.seal(Protocol.AUDIO, -42L, 7, "Zoë 🎙", audio, audio.length);
+        Protocol.Packet p = b.open(sealed);
+        check(p != null && p.type == Protocol.AUDIO && p.sender == -42 && p.seq == 7
+                && p.name.equals("Zoë 🎙") && Arrays.equals(p.audio, audio), "round trip with accented and emoji name");
+        check(a.topic.equals(b.topic) && !a.topic.contains("family"), "topic matches and hides the channel name");
+        check(wrongPass.open(sealed) == null && wrongChannel.open(sealed) == null, "wrong passphrase or channel rejected");
+        check(!Arrays.equals(sealed, a.seal(Protocol.AUDIO, -42L, 7, "Zoë 🎙", audio, audio.length)),
+                "same message never encrypts the same way twice");
+
+        boolean allRejected = true;
+        for (int i = 0; i < sealed.length; i += 7) {
+            byte[] bad = sealed.clone();
+            bad[i] ^= 1;
+            allRejected &= b.open(bad) == null;
+        }
+        check(allRejected, "any flipped bit rejected");
+        Random r = new Random(2);
+        boolean junkRejected = b.open(null) == null;
+        for (int i = 0; i < 3000; i++) {
+            byte[] junk = new byte[r.nextInt(10000)];
+            r.nextBytes(junk);
+            junkRejected &= b.open(junk) == null;
+        }
+        check(junkRejected, "3000 random packets rejected without crashing");
+        Protocol.Packet longName = b.open(a.seal(Protocol.HERE, 1, 1, "x".repeat(500), null, 0));
+        check(longName != null && longName.name.length() == 60, "overlong name trimmed");
+
+        double signal = 0, noise = 0;
+        for (int i = 0; i < 8000; i++) {
+            short s = (short) (12000 * Math.sin(2 * Math.PI * 440 * i / 8000.0));
+            double d = s - Protocol.decode(Protocol.encode(s));
+            signal += (double) s * s;
+            noise += d * d;
+        }
+        check(10 * Math.log10(signal / noise) > 30, "voice compression keeps over 30 dB of quality");
+        boolean monotonic = true;
+        for (int s = -32768; s < 32767; s++) {
+            monotonic &= Protocol.decode(Protocol.encode((short) s)) <= Protocol.decode(Protocol.encode((short) (s + 1)));
+        }
+        check(monotonic, "every sample value compresses without wrapping");
+
+        String[] settings = {"family", "pa ss=word&é", "abc.emqxsl.com", "user", "p@ss w0rd "};
+        String invite = Invite.encode(settings);
+        check(Arrays.equals(Invite.decode(invite), settings), "invite round trip");
+        check(Arrays.equals(Invite.decode("Join me!\n\n" + invite + "\nbye"), settings), "invite found inside a message");
+        check(Invite.decode("hello") == null && Invite.decode("") == null && Invite.decode(null) == null,
+                "text without an invite ignored");
+        boolean truncatedRejected = true;
+        for (int i = 0; i < invite.length(); i++) {
+            String[] got = Invite.decode(invite.substring(0, i));
+            truncatedRejected &= got == null;
+        }
+        check(truncatedRejected, "cut-off invite rejected");
+
+        System.out.println(failed == 0 ? "ALL UNIT TESTS PASSED" : failed + " FAILED");
+        System.exit(failed == 0 ? 0 : 1);
+    }
+}

@@ -1,0 +1,564 @@
+package com.walkie.talkie;
+
+import android.annotation.SuppressLint;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.AudioTrack;
+import android.media.MediaRecorder;
+import android.media.ToneGenerator;
+import android.os.Binder;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+
+import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
+import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
+import org.eclipse.paho.client.mqttv3.MqttClient;
+import org.eclipse.paho.client.mqttv3.MqttConnectOptions;
+import org.eclipse.paho.client.mqttv3.MqttException;
+import org.eclipse.paho.client.mqttv3.MqttMessage;
+import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
+
+import java.security.SecureRandom;
+import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+/** Holds the relay connection so messages still arrive with the screen off. */
+public class WalkieService extends Service {
+    static final String STOP = "com.walkie.talkie.STOP";
+    private static final int RATE = 8000;
+    private static final int CHUNK = RATE / 5; // 200 ms, which stays under relay limits of 10 messages a second
+    private static final int MAX_TALK_CHUNKS = 300; // 60 s
+    private static final long HERE_EVERY_MS = 20_000;
+    private static final long GONE_AFTER_MS = 50_000;
+
+    interface Listener {
+        void onChanged();
+    }
+
+    private static final class Peer {
+        String name;
+        long seen;
+        int seq = -1;
+        boolean gone;
+    }
+
+    final class Local extends Binder {
+        WalkieService service() {
+            return WalkieService.this;
+        }
+    }
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Map<Long, Peer> peers = new HashMap<>();
+    private final LinkedBlockingQueue<byte[]> playQueue = new LinkedBlockingQueue<>(100);
+    private final long me = new SecureRandom().nextLong();
+    private int seq;
+
+    private volatile MqttClient client;
+    private volatile Protocol protocol;
+    private volatile String name = "";
+    private volatile boolean running;
+    private volatile boolean talking;
+    private volatile int talkTurn;
+    private volatile long talkStarted;
+    private volatile float level;
+    private volatile String status = "Not connected";
+    private volatile String speaker;
+    private volatile String lastHeard = "";
+    private long speakerId;
+    private volatile long speakerUntil;
+
+    private AudioFocusRequest focus;
+    private Thread recorder;
+    private Thread player;
+    private PowerManager.WakeLock wakeLock;
+    private Listener listener;
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return new Local();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null || STOP.equals(intent.getAction())) {
+            disconnect();
+            return START_NOT_STICKY;
+        }
+        showNotification();
+        if (!running) connect();
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        disconnect();
+        super.onDestroy();
+    }
+
+    // ---- state for the screen ----
+
+    void setListener(Listener l) {
+        listener = l;
+        changed();
+    }
+
+    boolean isRunning() {
+        return running;
+    }
+
+    boolean isConnected() {
+        MqttClient c = client;
+        return c != null && c.isConnected();
+    }
+
+    boolean isTalking() {
+        return talking;
+    }
+
+    String status() {
+        return status;
+    }
+
+    String speaker() {
+        return speaker;
+    }
+
+    String lastHeard() {
+        return lastHeard;
+    }
+
+    float level() {
+        return level;
+    }
+
+    long talkingSeconds() {
+        return (SystemClock.elapsedRealtime() - talkStarted) / 1000;
+    }
+
+    List<String> online() {
+        List<String> names = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        synchronized (peers) {
+            for (Peer p : peers.values()) {
+                if (!p.gone && now - p.seen < GONE_AFTER_MS) names.add(p.name);
+            }
+        }
+        Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
+        return names;
+    }
+
+    private void changed() {
+        main.post(() -> {
+            if (listener != null) listener.onChanged();
+        });
+    }
+
+    private void setStatus(String s) {
+        status = s;
+        changed();
+    }
+
+    // ---- connection ----
+
+    private void connect() {
+        running = true;
+        PowerManager pm = getSystemService(PowerManager.class);
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "walkie:listen");
+        wakeLock.acquire();
+        player = new Thread(this::playLoop, "walkie-play");
+        player.start();
+        setStatus("Connecting...");
+
+        SharedPreferences p = getSharedPreferences("walkie", MODE_PRIVATE);
+        new Thread(() -> open(p), "walkie-connect").start();
+        main.post(this::beacon);
+    }
+
+    private void open(SharedPreferences prefs) {
+        try {
+            name = prefs.getString("name", "");
+            protocol = new Protocol(prefs.getString("channel", ""), prefs.getString("passphrase", ""));
+
+            String host = prefs.getString("host", "").trim()
+                    .replaceFirst("^[a-zA-Z0-9+]+://", "")
+                    .replaceFirst("/+$", "");
+            if (!host.matches(".*:\\d+$")) host += ":8883";
+
+            MqttClient c = new MqttClient("ssl://" + host, "wt-" + Long.toHexString(me), new MemoryPersistence());
+            c.setTimeToWait(10_000);
+            c.setCallback(new MqttCallbackExtended() {
+                @Override
+                public void connectComplete(boolean reconnect, String uri) {
+                    // Subscribe off the callback thread, which a blocking call would stall.
+                    new Thread(() -> subscribe(c)).start();
+                }
+
+                @Override
+                public void connectionLost(Throwable cause) {
+                    if (running && client == c) setStatus("Connection lost, retrying...");
+                }
+
+                @Override
+                public void messageArrived(String topic, MqttMessage message) {
+                    if (client == c) receive(message.getPayload());
+                }
+
+                @Override
+                public void deliveryComplete(IMqttDeliveryToken token) {
+                }
+            });
+
+            MqttConnectOptions o = new MqttConnectOptions();
+            o.setUserName(prefs.getString("user", ""));
+            o.setPassword(prefs.getString("password", "").toCharArray());
+            o.setAutomaticReconnect(true);
+            o.setMaxReconnectDelay(15_000);
+            o.setCleanSession(true);
+            o.setKeepAliveInterval(30);
+            o.setMaxInflight(200);
+            o.setHttpsHostnameVerificationEnabled(true);
+
+            client = c;
+            // The first connection is not retried by the library, so retry it here.
+            while (running && client == c && !c.isConnected()) {
+                try {
+                    c.connect(o);
+                } catch (MqttException e) {
+                    if (client != c) break;
+                    int code = e.getReasonCode();
+                    if (code == MqttException.REASON_CODE_FAILED_AUTHENTICATION
+                            || code == MqttException.REASON_CODE_NOT_AUTHORIZED) {
+                        setStatus("Relay refused the login");
+                        return;
+                    }
+                    setStatus("Cannot reach relay, retrying...");
+                    Thread.sleep(5000);
+                }
+            }
+            if (client != c) close(c);
+        } catch (IllegalArgumentException e) {
+            setStatus("Check the relay address");
+        } catch (Exception e) {
+            setStatus("Error: " + e.getMessage());
+        }
+    }
+
+    private void subscribe(MqttClient c) {
+        try {
+            c.subscribe(protocol.topic, 0);
+            if (client != c) return;
+            setStatus("Connected");
+            send(Protocol.HERE, null, 0);
+        } catch (Exception e) {
+            setStatus("Could not join the channel");
+        }
+    }
+
+    void disconnect() {
+        if (!running) {
+            stopSelf();
+            return;
+        }
+        running = false;
+        talking = false;
+        main.removeCallbacksAndMessages(null);
+        MqttClient c = client;
+        client = null;
+        if (c != null) sayGoodbyeAndClose(c, protocol, name, nextSeq());
+        if (player != null) player.interrupt();
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        synchronized (peers) {
+            peers.clear();
+        }
+        speaker = null;
+        lastHeard = "";
+        level = 0;
+        setStatus("Not connected");
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
+    /** Others drop us from their list at once instead of waiting for us to time out. */
+    private void sayGoodbyeAndClose(MqttClient c, Protocol pr, String myName, int number) {
+        new Thread(() -> {
+            try {
+                if (c.isConnected()) {
+                    c.publish(pr.topic, pr.seal(Protocol.BYE, me, number, myName, null, 0), 0, false);
+                }
+            } catch (Exception ignored) {
+                // Others will time us out instead.
+            }
+            close(c);
+        }).start();
+    }
+
+    private static void close(MqttClient c) {
+        try {
+            c.disconnectForcibly(500, 1000);
+            c.close(true);
+        } catch (MqttException ignored) {
+            // Already closed.
+        }
+    }
+
+    private synchronized int nextSeq() {
+        return seq++;
+    }
+
+    private synchronized void send(byte type, byte[] audio, int length) {
+        MqttClient c = client;
+        if (c == null || !c.isConnected()) return;
+        try {
+            byte[] packet = protocol.seal(type, me, nextSeq(), name, audio, length);
+            c.publish(protocol.topic, packet, 0, false);
+        } catch (Exception ignored) {
+            // A dropped chunk is not worth interrupting a transmission for.
+        }
+    }
+
+    private void beacon() {
+        if (!running) return;
+        new Thread(() -> send(Protocol.HERE, null, 0)).start();
+        changed();
+        main.postDelayed(this::beacon, HERE_EVERY_MS);
+    }
+
+    // ---- receiving ----
+
+    private void receive(byte[] data) {
+        Protocol pr = protocol;
+        if (pr == null) return;
+        Protocol.Packet p = pr.open(data);
+        if (p == null || p.sender == me) return;
+
+        long now = System.currentTimeMillis();
+        boolean newPeer;
+        synchronized (peers) {
+            Peer peer = peers.get(p.sender);
+            newPeer = peer == null;
+            if (newPeer) {
+                peer = new Peer();
+                peers.put(p.sender, peer);
+            }
+            if (p.seq <= peer.seq) return; // repeated or out of order
+            peer.seq = p.seq;
+            peer.name = p.name;
+            peer.seen = now;
+            peer.gone = p.type == Protocol.BYE;
+        }
+        // Answer a newcomer so they see us without waiting for the next beacon.
+        if (newPeer && p.type != Protocol.BYE) new Thread(() -> send(Protocol.HERE, null, 0)).start();
+
+        if (p.type == Protocol.AUDIO) {
+            // One voice at a time: whoever started first keeps the speaker.
+            if (speaker != null && speakerId != p.sender && now < speakerUntil) return;
+            speakerId = p.sender;
+            speakerUntil = now + 800;
+            speaker = p.name;
+            lastHeard = "Last heard: " + p.name + " at "
+                    + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(now));
+            if (!talking) {
+                level = loudness(p.audio, p.audio.length);
+                playQueue.offer(p.audio);
+            }
+        } else if (p.type == Protocol.END && speakerId == p.sender && speaker != null) {
+            speakerUntil = 0;
+            playQueue.offer(new byte[0]);
+        }
+        changed();
+    }
+
+    private void playLoop() {
+        int min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        AudioTrack track = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build())
+                .setAudioFormat(new AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build())
+                .setBufferSizeInBytes(Math.max(min, CHUNK * 2 * 4))
+                .build();
+        if (Build.VERSION.SDK_INT >= 31) track.setStartThresholdInFrames(CHUNK);
+        boolean playing = false;
+        try {
+            while (running) {
+                byte[] chunk = playQueue.poll(800, TimeUnit.MILLISECONDS);
+                if (chunk == null || chunk.length == 0) {
+                    if (playing) {
+                        track.stop(); // plays out whatever is still buffered
+                        playing = false;
+                        speaker = null;
+                        level = 0;
+                        if (chunk != null) beep();
+                        duck(false);
+                        changed();
+                    } else if (speaker != null && System.currentTimeMillis() > speakerUntil) {
+                        speaker = null;
+                        changed();
+                    }
+                    continue;
+                }
+                short[] pcm = new short[chunk.length];
+                for (int i = 0; i < chunk.length; i++) pcm[i] = Protocol.decode(chunk[i]);
+                if (!playing) {
+                    duck(true);
+                    Thread.sleep(200); // small cushion against network jitter
+                    track.play();
+                    playing = true;
+                }
+                track.write(pcm, 0, pcm.length);
+            }
+        } catch (InterruptedException ignored) {
+            // Disconnecting.
+        } finally {
+            duck(false);
+            track.release();
+            playQueue.clear();
+        }
+    }
+
+    /** Turns other audio, such as music, down while a voice is playing. */
+    private synchronized void duck(boolean on) {
+        AudioManager audio = getSystemService(AudioManager.class);
+        if (on && focus == null) {
+            focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).build();
+            audio.requestAudioFocus(focus);
+        } else if (!on && focus != null) {
+            audio.abandonAudioFocusRequest(focus);
+            focus = null;
+        }
+    }
+
+    private void beep() throws InterruptedException {
+        Thread.sleep(250);
+        try {
+            ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 60);
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 120);
+            Thread.sleep(150);
+            tone.release();
+        } catch (RuntimeException ignored) {
+            // Some phones run out of tone generators; the beep is optional.
+        }
+    }
+
+    private static float loudness(byte[] ulaw, int length) {
+        if (length == 0) return 0;
+        long sum = 0;
+        for (int i = 0; i < length; i++) sum += Math.abs(Protocol.decode(ulaw[i]));
+        return Math.min(1f, sum / (float) length / 6000f);
+    }
+
+    // ---- talking ----
+
+    /** Call only after the microphone permission has been granted. */
+    void startTalking() {
+        if (talking || !isConnected()) return;
+        talking = true;
+        talkStarted = SystemClock.elapsedRealtime();
+        level = 0;
+        playQueue.clear();
+        // A quick second press waits for the previous recording to let go of the microphone.
+        Thread previous = recorder;
+        int turn = ++talkTurn;
+        recorder = new Thread(() -> {
+            try {
+                if (previous != null) previous.join(1000);
+            } catch (InterruptedException e) {
+                return;
+            }
+            recordLoop(turn);
+        }, "walkie-record");
+        recorder.start();
+        changed();
+    }
+
+    void stopTalking() {
+        if (!talking) return;
+        talking = false;
+        level = 0;
+        changed();
+    }
+
+    @SuppressLint("MissingPermission")
+    private void recordLoop(int turn) {
+        AudioRecord mic = null;
+        try {
+            int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            mic = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, CHUNK * 4));
+            mic.startRecording();
+            short[] pcm = new short[CHUNK];
+            byte[] out = new byte[CHUNK];
+            for (int chunks = 0; talking && turn == talkTurn && chunks < MAX_TALK_CHUNKS; chunks++) {
+                int n = mic.read(pcm, 0, CHUNK);
+                if (n <= 0) break;
+                for (int i = 0; i < n; i++) out[i] = Protocol.encode(pcm[i]);
+                send(Protocol.AUDIO, out, n);
+                level = loudness(out, n);
+                changed();
+            }
+            send(Protocol.END, null, 0);
+        } catch (RuntimeException e) {
+            setStatus("Microphone unavailable");
+        } finally {
+            if (mic != null) mic.release();
+            if (turn == talkTurn) {
+                talking = false;
+                level = 0;
+            }
+            changed();
+        }
+    }
+
+    // ---- notification ----
+
+    private void showNotification() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("listen", "Listening", NotificationManager.IMPORTANCE_LOW));
+        PendingIntent open = PendingIntent.getActivity(this, 0,
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stop = PendingIntent.getService(this, 1,
+                new Intent(this, WalkieService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this, "listen")
+                .setSmallIcon(R.drawable.ic_radio)
+                .setColor(Theme.AMBER)
+                .setContentTitle("Squawk is on")
+                .setContentText("Listening to your channel")
+                .setContentIntent(open)
+                .addAction(new Notification.Action.Builder(null, "Disconnect", stop).build())
+                .setOngoing(true)
+                .build();
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else {
+            startForeground(1, n);
+        }
+    }
+}

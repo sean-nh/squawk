@@ -1,0 +1,8 @@
+plugins {
+    id 'com.android.application' version '9.5.3' apply false
+}
+
+// Keep build output out of OneDrive.
+allprojects {
+    layout.buildDirectory.set(new File(System.getenv('LOCALAPPDATA'), "Android/build/WalkieTalkie/${project.name}"))
+}
