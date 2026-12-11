@@ -48,6 +48,9 @@ To lock someone out, pick a new family password, update the relay login, and tel
 
 - Hold the round button to talk. Your theme colour means idle, red is you, green is someone else.
 - **Replay** plays the latest message again, including one that arrived while you were talking.
+- **Send location** sends where you are, once, to everyone. They tap it to drive there in Waze or
+  open another maps app. See [PRIVACY.md](PRIVACY.md).
+- Tap a person's badge to silence just them on your phone.
 - **Mute** silences incoming voices (also from the notification). **Replay** plays the latest
   message; long-press it to pick one of the last five.
 - **Options** can make Talk a tap-on, tap-off button, boosts quiet voices (on by default) and has

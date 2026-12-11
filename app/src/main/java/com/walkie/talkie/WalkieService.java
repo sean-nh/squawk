@@ -42,8 +42,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -93,6 +95,19 @@ public class WalkieService extends Service {
     /** The last few transmissions, newest first, kept in memory only, for replay. */
     private final List<Heard> recent = new ArrayList<>();
     private final Leveler leveler = new Leveler();
+
+    static final class Place {
+        long from;
+        String name;
+        long at;
+        double latitude;
+        double longitude;
+        int accuracy;
+    }
+
+    private static final long PLACE_LASTS_MS = 30 * 60_000;
+    /** The latest position each person chose to send, newest first, kept in memory only. */
+    private final List<Place> places = new ArrayList<>();
     private volatile boolean soundOn;
     private volatile boolean replaying;
     private volatile boolean muted;
@@ -430,6 +445,9 @@ public class WalkieService extends Service {
         synchronized (recent) {
             recent.clear();
         }
+        synchronized (places) {
+            places.clear();
+        }
         soundOn = false;
         lastHeard = "";
         level = 0;
@@ -521,6 +539,12 @@ public class WalkieService extends Service {
             lastHello = now;
             new Thread(() -> send(Protocol.HERE, null, 0)).start();
         }
+
+        if ((p.type == Protocol.AUDIO || p.type == Protocol.PLACE) && isSilenced(p.name)) {
+            changed();
+            return;
+        }
+        if (p.type == Protocol.PLACE) receivePlace(p, now);
 
         if (p.type == Protocol.AUDIO) {
             // Buzz once as each message starts, not on every piece of it.
@@ -767,6 +791,58 @@ public class WalkieService extends Service {
         }, "walkie-sound");
         recorder.start();
         changed();
+    }
+
+    void sendPlace(double latitude, double longitude, float accuracy) {
+        byte[] data = Protocol.packPlace(latitude, longitude, accuracy);
+        new Thread(() -> send(Protocol.PLACE, data, data.length)).start();
+        lastHeard = "Your location was sent";
+        changed();
+    }
+
+    List<Place> places() {
+        synchronized (places) {
+            long cutoff = System.currentTimeMillis() - PLACE_LASTS_MS;
+            places.removeIf(old -> old.at < cutoff || isSilenced(old.name));
+            return new ArrayList<>(places);
+        }
+    }
+
+    /** People this phone has chosen not to hear. */
+    boolean isSilenced(String who) {
+        return getSharedPreferences("walkie", MODE_PRIVATE)
+                .getStringSet("silenced", Collections.emptySet()).contains(who);
+    }
+
+    void setSilenced(String who, boolean on) {
+        SharedPreferences p = getSharedPreferences("walkie", MODE_PRIVATE);
+        Set<String> all = new HashSet<>(p.getStringSet("silenced", Collections.emptySet()));
+        if (on) {
+            all.add(who);
+        } else {
+            all.remove(who);
+        }
+        p.edit().putStringSet("silenced", all).apply();
+        changed();
+    }
+
+    private void receivePlace(Protocol.Packet p, long now) {
+        double[] at = Protocol.readPlace(p.audio);
+        if (at == null) return;
+        Place place = new Place();
+        place.from = p.sender;
+        place.name = p.name;
+        place.at = now;
+        place.latitude = at[0];
+        place.longitude = at[1];
+        place.accuracy = (int) Math.round(at[2]);
+        synchronized (places) {
+            places.removeIf(old -> old.from == p.sender);
+            places.add(0, place);
+            if (places.size() > KEPT_MESSAGES) places.remove(KEPT_MESSAGES);
+        }
+        updateNotification(p.name + " shared their location");
+        buzz();
     }
 
     boolean isSendingSound() {

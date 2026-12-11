@@ -20,6 +20,7 @@ final class Protocol {
     static final byte HERE = 2;
     static final byte END = 3;
     static final byte BYE = 4;
+    static final byte PLACE = 5;
 
     private static final int NONCE = 12;
     private static final int MAX_PACKET = 8192;
@@ -112,6 +113,24 @@ final class Protocol {
         } catch (GeneralSecurityException | RuntimeException e) {
             return null;
         }
+    }
+
+    /** A shared position: latitude, longitude and how far off it may be, in metres. */
+    static byte[] packPlace(double latitude, double longitude, float accuracy) {
+        return ByteBuffer.allocate(20).putDouble(latitude).putDouble(longitude).putFloat(accuracy).array();
+    }
+
+    /** Returns {latitude, longitude, accuracy}, or null for anything that is not a real position. */
+    static double[] readPlace(byte[] data) {
+        if (data == null || data.length != 20) return null;
+        ByteBuffer b = ByteBuffer.wrap(data);
+        double latitude = b.getDouble();
+        double longitude = b.getDouble();
+        float accuracy = b.getFloat();
+        // Written so that "not a number" fails every test.
+        boolean real = latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
+                && accuracy >= 0 && accuracy < 1_000_000;
+        return real ? new double[]{latitude, longitude, accuracy} : null;
     }
 
     // G.711 mu-law: 16-bit samples to 8 bits, good enough for voice.

@@ -11,6 +11,7 @@ import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
  *   Bot talk   NAME PASSPHRASE SECONDS [NOEND]  sends a tone
  *   Bot stale  NAME PASSPHRASE SECONDS          replays audio stamped ten minutes ago
  *   Bot sybil  NAME PASSPHRASE SECONDS          pretends to be hundreds of different people
+ *   Bot place  NAME PASSPHRASE SECONDS          shares a location (downtown Chicago)
  *   Bot junk   NAME PASSPHRASE SECONDS          floods the app's channel with garbage
  */
 public class Bot {
@@ -33,7 +34,11 @@ public class Bot {
         c.subscribe(p.topic, (topic, m) -> {
             Protocol.Packet in = p.open(m.getPayload());
             if (in == null || in.sender == me) return;
-            if (in.type == Protocol.AUDIO) {
+            if (in.type == Protocol.PLACE) {
+                double[] at = Protocol.readPlace(in.audio);
+                System.out.println("got PLACE from " + in.name + ": " + (at == null ? "unreadable" : at[0] + "," + at[1]));
+                System.out.flush();
+            } else if (in.type == Protocol.AUDIO) {
                 audio[0]++;
                 audio[1] += in.audio.length;
                 for (byte b : in.audio) energy[0] += Math.abs(Protocol.decode(b));
@@ -62,6 +67,10 @@ public class Bot {
             if (args.length < 5) c.publish(p.topic, p.seal(Protocol.END, me, seq++, name, null, 0), 0, false);
             Thread.sleep(1000);
             c.publish(p.topic, p.seal(Protocol.BYE, me, seq++, name, null, 0), 0, false);
+        } else if (mode.equals("place")) {
+            byte[] at = Protocol.packPlace(41.878113, -87.629799, 8f);
+            c.publish(p.topic, p.seal(Protocol.PLACE, me, seq++, name, at, at.length), 0, false);
+            Thread.sleep(seconds * 1000L);
         } else if (mode.equals("sybil")) {
             for (int i = 0; i < seconds * 100; i++) {
                 c.publish(p.topic, p.seal(Protocol.HERE, me + 1000 + i, 0, name + i, null, 0), 0, false);

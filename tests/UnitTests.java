@@ -118,6 +118,17 @@ public class UnitTests {
         leveler.apply(still);
         check(Arrays.equals(still, hush), "background hiss is not boosted");
 
+        byte[] place = Protocol.packPlace(41.878113, -87.629799, 12.5f);
+        double[] spot = Protocol.readPlace(b.open(a.seal(Protocol.PLACE, 1, 1, "n", place, place.length)).audio);
+        check(spot != null && spot[0] == 41.878113 && spot[1] == -87.629799 && spot[2] == 12.5,
+                "a shared location arrives exactly");
+        check(Protocol.readPlace(Protocol.packPlace(91, 0, 1)) == null
+                && Protocol.readPlace(Protocol.packPlace(0, -181, 1)) == null
+                && Protocol.readPlace(Protocol.packPlace(Double.NaN, 0, 1)) == null
+                && Protocol.readPlace(Protocol.packPlace(0, 0, Float.POSITIVE_INFINITY)) == null
+                && Protocol.readPlace(new byte[19]) == null && Protocol.readPlace(null) == null,
+                "impossible or damaged locations are refused");
+
         double signal = 0, noise = 0;
         for (int i = 0; i < 8000; i++) {
             short s = (short) (12000 * Math.sin(2 * Math.PI * 440 * i / 8000.0));

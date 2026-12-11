@@ -11,6 +11,11 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.location.LocationRequest;
+import android.os.CancellationSignal;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -56,6 +61,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 
 public class MainActivity extends Activity {
     /** Key, label, hint, and the value a new install starts with. */
@@ -94,6 +100,9 @@ public class MainActivity extends Activity {
     private Button replay;
     private Button mute;
     private Button sounds;
+    private Button whereAmI;
+    private Button found;
+    private CancellationSignal looking;
     private Boolean shownMuted;
     private final Handler ticker = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -259,10 +268,14 @@ public class MainActivity extends Activity {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(APP_LINK)));
             } catch (ActivityNotFoundException e) {
-                toast("Open " + APP_LINK + " in a browser");
+                toast("Install a web browser to get the latest version");
             }
         });
         options.addView(update, spaced(8));
+        Button privacy = button("Privacy", false);
+        privacy.setTextSize(13);
+        privacy.setOnClickListener(v -> showPrivacy());
+        options.addView(privacy, spaced(8));
         options.addView(text("You have version " + version + ". Long-press Replay for recent messages.",
                 12, Theme.MUTED), spaced(4));
 
@@ -356,7 +369,7 @@ public class MainActivity extends Activity {
     private void copyRelayPassword() {
         String typed = inputs.get("passphrase").getText().toString();
         if (Safety.familyKey(typed).length() < Safety.MIN_PASSPHRASE) {
-            toast("Enter the family password first (" + Safety.MIN_PASSPHRASE + " characters or more)");
+            toast("First enter a password of " + Safety.MIN_PASSPHRASE + " or more characters");
             return;
         }
         new Thread(() -> {
@@ -412,7 +425,7 @@ public class MainActivity extends Activity {
         } else {
             clipboard.setPrimaryClip(ClipData.newPlainText("", ""));
         }
-        toast("Invite loaded and cleared from the clipboard. Add your call sign and connect.");
+        toast("Invite loaded. Add your name and connect.");
     }
 
     private void shareInvite() {
@@ -548,14 +561,27 @@ public class MainActivity extends Activity {
         sounds = button("Funny sounds", false);
         sounds.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13 * fontScale());
         sounds.setOnClickListener(b -> pickSound());
+        whereAmI = button("Send location", false);
+        whereAmI.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13 * fontScale());
+        whereAmI.setOnClickListener(b -> askToSendPlace());
+        LinearLayout extras = new LinearLayout(this);
+        extras.addView(sounds, new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(0, -1, 1);
+        second.setMarginStart(dp(8));
+        extras.addView(whereAmI, second);
+        found = button("", true);
+        found.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13 * fontScale());
+        found.setVisibility(View.GONE);
+        found.setOnClickListener(b -> pickPlace());
 
         if (!sideways) {
             v.addView(panel, new LinearLayout.LayoutParams(-1, -2));
             v.addView(people, spaced(8));
+            v.addView(found, spaced(6));
             v.addView(talk, new LinearLayout.LayoutParams(-1, 0, 1));
             LinearLayout.LayoutParams above = new LinearLayout.LayoutParams(-1, -2);
             above.bottomMargin = dp(8);
-            v.addView(sounds, above);
+            v.addView(extras, above);
             v.addView(bar, new LinearLayout.LayoutParams(-1, -2));
             return v;
         }
@@ -563,9 +589,10 @@ public class MainActivity extends Activity {
         LinearLayout info = column();
         info.addView(panel, new LinearLayout.LayoutParams(-1, -2));
         info.addView(people, spaced(8));
+        info.addView(found, spaced(6));
         info.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         info.addView(bar, spaced(8));
-        info.addView(sounds, spaced(8)); // last: if anything has to scroll, it is this
+        info.addView(extras, spaced(8)); // last: if anything has to scroll, it is this
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(info);
@@ -573,6 +600,160 @@ public class MainActivity extends Activity {
         v.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
         v.addView(talk, new LinearLayout.LayoutParams(0, -1, 1));
         return v;
+    }
+
+    // ---- location ----
+
+    private void askToSilence(String name) {
+        if (service == null) return;
+        boolean quiet = service.isSilenced(name);
+        new AlertDialog.Builder(this)
+                .setTitle(quiet ? "Hear " + name + " again?" : "Silence " + name + "?")
+                .setMessage(quiet ? "Their voice and location will come through again."
+                        : "Only on this phone. You will not hear them or get their location.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton(quiet ? "Hear them" : "Silence", (d, w) -> {
+                    if (service != null) service.setSilenced(name, !quiet);
+                })
+                .show();
+    }
+
+    private void askToSendPlace() {
+        boolean fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        boolean rough = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        if (!fine && !rough) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, 3);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Send your location?")
+                .setMessage("Everyone on the channel gets where you are right now, once. "
+                        + "Squawk does not keep following you.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Send", (d, w) -> findAndSend())
+                .show();
+    }
+
+    @SuppressLint("MissingPermission") // asked for in askToSendPlace
+    @SuppressWarnings("deprecation")
+    private void findAndSend() {
+        LocationManager lm = getSystemService(LocationManager.class);
+        String provider = null;
+        for (String each : new String[]{"fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+            boolean precise = each.equals(LocationManager.GPS_PROVIDER)
+                    && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                    != PackageManager.PERMISSION_GRANTED;
+            if (!precise && lm.getAllProviders().contains(each) && lm.isProviderEnabled(each)) {
+                provider = each;
+                break;
+            }
+        }
+        if (provider == null) {
+            toast("Turn on Location, then try again");
+            return;
+        }
+        CancellationSignal search = new CancellationSignal();
+        looking = search;
+        refresh();
+        Consumer<Location> done = where -> {
+            if (looking != search) return;
+            looking = null;
+            if (where == null || service == null || !service.isConnected()) {
+                toast("Could not send your location. Try again outdoors.");
+            } else {
+                service.sendPlace(where.getLatitude(), where.getLongitude(), where.getAccuracy());
+            }
+            refresh();
+        };
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Ask for the best fix: someone may be driving to it.
+            LocationRequest best = new LocationRequest.Builder(0)
+                    .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).setDurationMillis(25_000).build();
+            lm.getCurrentLocation(provider, best, search, getMainExecutor(), done::accept);
+        } else if (Build.VERSION.SDK_INT >= 30) {
+            lm.getCurrentLocation(provider, search, getMainExecutor(), done::accept);
+        } else {
+            lm.requestSingleUpdate(provider, new LocationListener() {
+                @Override
+                public void onLocationChanged(Location where) {
+                    done.accept(where);
+                }
+
+                @Override
+                public void onStatusChanged(String p, int status, Bundle extras) {
+                }
+
+                @Override
+                public void onProviderEnabled(String p) {
+                }
+
+                @Override
+                public void onProviderDisabled(String p) {
+                }
+            }, Looper.getMainLooper());
+        }
+        ticker.postDelayed(() -> { // give up rather than search for ever
+            if (looking != search) return;
+            done.accept(null);
+            search.cancel();
+        }, 25_000);
+    }
+
+    private void pickPlace() {
+        if (service == null) return;
+        List<WalkieService.Place> places = service.places();
+        if (places.size() == 1) {
+            openPlace(places.get(0));
+        } else if (!places.isEmpty()) {
+            String[] lines = new String[places.size()];
+            for (int i = 0; i < lines.length; i++) lines[i] = describe(places.get(i));
+            new AlertDialog.Builder(this)
+                    .setTitle("Shared locations")
+                    .setItems(lines, (d, which) -> openPlace(places.get(which)))
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        }
+    }
+
+    private static String describe(WalkieService.Place place) {
+        long minutes = (System.currentTimeMillis() - place.at) / 60_000;
+        return place.name + (minutes < 1 ? ", just now" : ", " + minutes + " min ago")
+                + (place.accuracy > 0 ? " (within " + place.accuracy + " m)" : "");
+    }
+
+    private void openPlace(WalkieService.Place place) {
+        // Built from numbers only, so nothing a sender types can end up in the link.
+        String at = String.format(Locale.ROOT, "%.6f,%.6f", place.latitude, place.longitude);
+        new AlertDialog.Builder(this)
+                .setTitle(describe(place))
+                .setItems(new String[]{"Drive there in Waze", "Open in another maps app"}, (d, which) -> view(
+                        which == 0 ? "https://waze.com/ul?ll=" + at + "&navigate=yes" : "geo:" + at + "?q=" + at))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void view(String link) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)));
+        } catch (ActivityNotFoundException e) {
+            toast("No app on this phone can open that");
+        }
+    }
+
+    private void showPrivacy() {
+        new AlertDialog.Builder(this)
+                .setTitle("How Squawk treats your privacy")
+                .setMessage("Voices, call signs and locations are encrypted on your phone. Only people with the "
+                        + "same password can read them.\n\nThe relay that passes messages on can see your internet "
+                        + "address and when you talk, not what you say or where you are.\n\nYour location is sent "
+                        + "only when you tap Send location and confirm.\n\nNothing is recorded to storage. The last "
+                        + "few messages stay in memory until you leave.\n\nAnyone with the password can listen, talk "
+                        + "and use any name. Share it only with people you trust.")
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     private boolean pickMessage() {
@@ -731,6 +912,12 @@ public class MainActivity extends Activity {
         boolean canSend = connected && !service.isTalking();
         sounds.setEnabled(canSend);
         sounds.setAlpha(canSend ? 1f : 0.4f);
+        whereAmI.setEnabled(connected && looking == null);
+        whereAmI.setAlpha(connected && looking == null ? 1f : 0.4f);
+        whereAmI.setText(looking == null ? "Send location" : "Finding you...");
+        List<WalkieService.Place> places = service.places();
+        found.setVisibility(places.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!places.isEmpty()) found.setText(places.get(0).name + "'s location: open");
         boolean canReplay = service.canReplay();
         replay.setEnabled(canReplay);
         replay.setAlpha(canReplay ? 1f : 0.4f);
@@ -780,7 +967,9 @@ public class MainActivity extends Activity {
     /** One badge per person on the channel, rebuilt only when something changes. */
     private void showRoster(List<String> online, String speaker) {
         String match = service.isConnected() ? service.code() : "";
-        String key = online + "|" + speaker + "|" + match;
+        StringBuilder muffled = new StringBuilder();
+        for (String name : online) muffled.append(service.isSilenced(name) ? 'x' : '.');
+        String key = online + "|" + speaker + "|" + match + "|" + muffled;
         if (key.equals(shownRoster)) return;
         shownRoster = key;
         roster.removeAllViews();
@@ -792,7 +981,12 @@ public class MainActivity extends Activity {
             return;
         }
         for (String name : online) {
-            roster.addView(chip(name, BADGES[Math.floorMod(name.hashCode(), BADGES.length)], name.equals(speaker)));
+            boolean quiet = service.isSilenced(name);
+            View badge = chip(name, BADGES[Math.floorMod(name.hashCode(), BADGES.length)], name.equals(speaker));
+            badge.setAlpha(quiet ? 0.4f : 1f);
+            badge.setContentDescription(quiet ? name + ", silenced" : name);
+            badge.setOnClickListener(v -> askToSilence(name));
+            roster.addView(badge);
         }
     }
 
@@ -837,7 +1031,7 @@ public class MainActivity extends Activity {
             }
             int length = own ? value.length() : Safety.familyKey(value).length();
             if (f[0].equals("passphrase") && length < Safety.MIN_PASSPHRASE) {
-                toast("The password needs at least " + Safety.MIN_PASSPHRASE + " characters. Tap Make a strong one.");
+                toast("Password too short: use " + Safety.MIN_PASSPHRASE + " or more characters");
                 input.requestFocus();
                 return;
             }
@@ -860,11 +1054,21 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        if (code == 3) {
+            boolean allowed = false;
+            for (int result : results) allowed |= result == PackageManager.PERMISSION_GRANTED;
+            if (allowed) {
+                askToSendPlace();
+            } else {
+                toast("Allow Location for Squawk in your phone's Settings");
+            }
+            return;
+        }
         if (code != 1) return;
         if (hasMic()) {
             start();
         } else {
-            toast("Allow the microphone to use Squawk (Settings > Apps > Squawk > Permissions)");
+            toast("Allow the microphone for Squawk in your phone's Settings");
         }
     }
 
