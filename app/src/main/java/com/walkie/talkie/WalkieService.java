@@ -670,6 +670,53 @@ public class WalkieService extends Service {
         changed();
     }
 
+    /** Sends one of the funny sounds as if spoken, and plays it here so the sender hears it too. */
+    void sendSound(int which) {
+        if (talking || !isConnected()) return;
+        if (inCall()) {
+            lastHeard = "You are on a phone call";
+            changed();
+            return;
+        }
+        talking = true;
+        talkStarted = SystemClock.elapsedRealtime();
+        playQueue.clear();
+        if (replaying) {
+            replaying = false;
+            speaker = null;
+        }
+        Thread previous = recorder;
+        int turn = ++talkTurn;
+        recorder = new Thread(() -> {
+            try {
+                if (previous != null) previous.join(1000);
+                short[] pcm = Sounds.make(which);
+                for (int from = 0; from < pcm.length && talking && turn == talkTurn; from += CHUNK) {
+                    int n = Math.min(CHUNK, pcm.length - from);
+                    byte[] out = new byte[n];
+                    for (int i = 0; i < n; i++) out[i] = Protocol.encode(pcm[from + i]);
+                    send(Protocol.AUDIO, out, n);
+                    playQueue.offer(out);
+                    level = loudness(out, n);
+                    changed();
+                    Thread.sleep(200); // the same pace as speech, which the relay allows
+                }
+                send(Protocol.END, null, 0);
+                playQueue.offer(new byte[0]);
+            } catch (InterruptedException ignored) {
+                // Disconnecting.
+            } finally {
+                if (turn == talkTurn) {
+                    talking = false;
+                    level = 0;
+                }
+                changed();
+            }
+        }, "walkie-sound");
+        recorder.start();
+        changed();
+    }
+
     void stopTalking() {
         if (!talking) return;
         talking = false;

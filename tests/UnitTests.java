@@ -79,6 +79,22 @@ public class UnitTests {
                 new Protocol("family", Safety.familyKey("blue horse river lamp")).topic),
                 "relay password does not open the channel");
 
+        boolean sound = true;
+        for (int i = 0; i < Sounds.NAMES.length; i++) {
+            short[] s = Sounds.make(i);
+            int peak = 0;
+            long total = 0;
+            for (short v : s) {
+                peak = Math.max(peak, Math.abs(v));
+                total += Math.abs(v);
+            }
+            boolean ok = s.length >= Sounds.RATE / 2 && s.length <= Sounds.RATE * 4 && peak > 20000
+                    && peak <= 24000 && total / s.length > 300 && Arrays.equals(s, Sounds.make(i));
+            if (!ok) System.out.println("  bad sound: " + Sounds.NAMES[i] + " peak " + peak + " mean " + total / s.length);
+            sound &= ok;
+        }
+        check(sound, "every funny sound is audible, short, unclipped and repeatable");
+
         double signal = 0, noise = 0;
         for (int i = 0; i < 8000; i++) {
             short s = (short) (12000 * Math.sin(2 * Math.PI * 440 * i / 8000.0));

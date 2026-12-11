@@ -50,6 +50,7 @@ import android.widget.Toast;
 import java.security.SecureRandom;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -91,6 +92,7 @@ public class MainActivity extends Activity {
     private TalkButton talk;
     private Button replay;
     private Button mute;
+    private Button sounds;
     private Boolean shownMuted;
     private final Handler ticker = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -199,6 +201,12 @@ public class MainActivity extends Activity {
         CheckBox volume = check("Volume-down button talks", prefs.getBoolean("volumeTalk", false));
         volume.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("volumeTalk", on).apply());
         options.addView(volume, spaced(4));
+        CheckBox funny = check("Funny sounds button", prefs.getBoolean("funnySounds", true));
+        funny.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("funnySounds", on).apply());
+        options.addView(funny, spaced(4));
+        CheckBox rude = check("Include rude sounds", prefs.getBoolean("rudeSounds", true));
+        rude.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("rudeSounds", on).apply());
+        options.addView(rude, spaced(4));
         Button battery = button("Battery settings", false);
         battery.setTextSize(13);
         battery.setOnClickListener(v -> {
@@ -217,7 +225,9 @@ public class MainActivity extends Activity {
             int skin = i;
             boolean chosen = prefs.getInt("skin", 0) == i;
             Button b = button((chosen ? "● " : "○ ") + Theme.NAMES[i], false);
-            b.setTextSize(13);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13 * fontScale()); // names must not break mid-word
+            b.setSingleLine(true);
+            b.setPadding(dp(2), dp(10), dp(2), dp(10));
             b.setTextColor(Theme.accentOf(i));
             b.setContentDescription(Theme.NAMES[i] + (chosen ? " colour, selected" : " colour"));
             b.setOnClickListener(v -> {
@@ -509,10 +519,17 @@ public class MainActivity extends Activity {
             bar.addView(b, p);
         }
 
+        sounds = button("Funny sounds", false);
+        sounds.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13 * fontScale());
+        sounds.setOnClickListener(b -> pickSound());
+
         if (!sideways) {
             v.addView(panel, new LinearLayout.LayoutParams(-1, -2));
             v.addView(people, spaced(8));
             v.addView(talk, new LinearLayout.LayoutParams(-1, 0, 1));
+            LinearLayout.LayoutParams above = new LinearLayout.LayoutParams(-1, -2);
+            above.bottomMargin = dp(8);
+            v.addView(sounds, above);
             v.addView(bar, new LinearLayout.LayoutParams(-1, -2));
             return v;
         }
@@ -522,6 +539,7 @@ public class MainActivity extends Activity {
         info.addView(people, spaced(8));
         info.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         info.addView(bar, spaced(8));
+        info.addView(sounds, spaced(8)); // last: if anything has to scroll, it is this
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(info);
@@ -529,6 +547,17 @@ public class MainActivity extends Activity {
         v.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
         v.addView(talk, new LinearLayout.LayoutParams(0, -1, 1));
         return v;
+    }
+
+    private void pickSound() {
+        int count = prefs.getBoolean("rudeSounds", true) ? Sounds.NAMES.length : Sounds.FIRST_RUDE;
+        new AlertDialog.Builder(this)
+                .setTitle("Send a sound to everyone")
+                .setItems(Arrays.copyOf(Sounds.NAMES, count), (dialog, which) -> {
+                    if (service != null) service.sendSound(which);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     /** Text that grows with the system font setting only so far, so the radio keeps its shape. */
@@ -644,6 +673,10 @@ public class MainActivity extends Activity {
         count.setContentDescription((online.size() + 1) + " on this channel, counting you");
         showCode(service.code());
         showRoster(online, service.speaker());
+        sounds.setVisibility(prefs.getBoolean("funnySounds", true) ? View.VISIBLE : View.GONE);
+        boolean canSend = connected && !service.isTalking();
+        sounds.setEnabled(canSend);
+        sounds.setAlpha(canSend ? 1f : 0.4f);
         boolean canReplay = service.canReplay();
         replay.setEnabled(canReplay);
         replay.setAlpha(canReplay ? 1f : 0.4f);
