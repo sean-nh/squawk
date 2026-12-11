@@ -95,6 +95,29 @@ public class UnitTests {
         }
         check(sound, "every funny sound is audible, short, unclipped and repeatable");
 
+        Leveler leveler = new Leveler();
+        short[] quiet = new short[1600], loud = new short[1600], hush = new short[1600];
+        for (int i = 0; i < 1600; i++) {
+            quiet[i] = (short) (3000 * Math.sin(i * 0.4));
+            loud[i] = (short) (30000 * Math.sin(i * 0.4));
+            hush[i] = (short) (200 * Math.sin(i * 0.4));
+        }
+        short[] heard = null;
+        for (int k = 0; k < 6; k++) {
+            heard = quiet.clone();
+            leveler.apply(heard);
+        }
+        int top = 0;
+        for (short v : heard) top = Math.max(top, Math.abs(v));
+        check(top > 11000 && top <= 12000, "a quiet voice is turned up, at most four times");
+        short[] shout = loud.clone();
+        leveler.apply(shout);
+        check(Arrays.equals(shout, loud), "a shout right after is passed through untouched, not distorted");
+        leveler.reset();
+        short[] still = hush.clone();
+        leveler.apply(still);
+        check(Arrays.equals(still, hush), "background hiss is not boosted");
+
         double signal = 0, noise = 0;
         for (int i = 0; i < 8000; i++) {
             short s = (short) (12000 * Math.sin(2 * Math.PI * 440 * i / 8000.0));

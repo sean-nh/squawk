@@ -48,7 +48,10 @@ To lock someone out, pick a new family password, update the relay login, and tel
 
 - Hold the round button to talk. Your theme colour means idle, red is you, green is someone else.
 - **Replay** plays the latest message again, including one that arrived while you were talking.
-- **Mute** silences incoming voices. **Replay** still plays the latest one.
+- **Mute** silences incoming voices (also from the notification). **Replay** plays the latest
+  message; long-press it to pick one of the last five.
+- **Options** can make Talk a tap-on, tap-off button, boosts quiet voices (on by default) and has
+  **Get the latest version**.
 - **Funny sounds** sends one to everyone: air horn, sad trombone, a few rude ones and more. They
   are made by the app itself. Switch the button or just the rude ones off under **Options**.
 - The phone vibrates as someone starts talking. Turn that off under **Options**. Silent and

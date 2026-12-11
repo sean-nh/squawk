@@ -24,6 +24,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
+import android.net.Uri;
 import android.os.Looper;
 import android.os.PersistableBundle;
 import android.provider.Settings;
@@ -201,6 +202,12 @@ public class MainActivity extends Activity {
         CheckBox volume = check("Volume-down button talks", prefs.getBoolean("volumeTalk", false));
         volume.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("volumeTalk", on).apply());
         options.addView(volume, spaced(4));
+        CheckBox tap = check("Tap to start and stop talking", tapToTalk());
+        tap.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("tapToTalk", on).apply());
+        options.addView(tap, spaced(4));
+        CheckBox boost = check("Boost quiet voices", prefs.getBoolean("boost", true));
+        boost.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("boost", on).apply());
+        options.addView(boost, spaced(4));
         CheckBox funny = check("Funny sounds button", prefs.getBoolean("funnySounds", true));
         funny.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("funnySounds", on).apply());
         options.addView(funny, spaced(4));
@@ -240,6 +247,24 @@ public class MainActivity extends Activity {
             skins.addView(b, p);
         }
         options.addView(skins, spaced(4));
+        String version = "";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException ignored) {
+            // An app can always find itself.
+        }
+        Button update = button("Get the latest version", false);
+        update.setTextSize(13);
+        update.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(APP_LINK)));
+            } catch (ActivityNotFoundException e) {
+                toast("Open " + APP_LINK + " in a browser");
+            }
+        });
+        options.addView(update, spaced(8));
+        options.addView(text("You have version " + version + ". Long-press Replay for recent messages.",
+                12, Theme.MUTED), spaced(4));
 
         advancedToggle = button("Advanced settings", false);
         advancedToggle.setTextSize(13);
@@ -499,8 +524,9 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         replay = tile("Replay", R.drawable.ic_replay, "Replay last message");
         replay.setOnClickListener(b -> {
-            if (service != null) service.replay();
+            if (service != null) service.replay(0);
         });
+        replay.setOnLongClickListener(b -> pickMessage());
         mute = tile("Mute", R.drawable.ic_sound, "Mute incoming voices");
         mute.setOnClickListener(b -> {
             if (service != null) service.setMuted(!service.isMuted());
@@ -549,6 +575,25 @@ public class MainActivity extends Activity {
         return v;
     }
 
+    private boolean pickMessage() {
+        if (service == null || !service.canReplay()) return false;
+        List<String> lines = service.history();
+        new AlertDialog.Builder(this)
+                .setTitle("Recent messages")
+                .setItems(lines.toArray(new String[0]), (dialog, which) -> {
+                    // A message that arrived meanwhile has pushed the others down.
+                    int now = service == null ? -1 : service.history().indexOf(lines.get(which));
+                    if (now >= 0) service.replay(now);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+        return true;
+    }
+
+    private boolean tapToTalk() {
+        return prefs.getBoolean("tapToTalk", false);
+    }
+
     private void pickSound() {
         int count = prefs.getBoolean("rudeSounds", true) ? Sounds.NAMES.length : Sounds.FIRST_RUDE;
         new AlertDialog.Builder(this)
@@ -593,11 +638,20 @@ public class MainActivity extends Activity {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 if (!talk.hits(event.getX(), event.getY())) return false;
-                press();
+                if (tapToTalk() && service.isTalking() && !service.isSendingSound()) {
+                    release();
+                } else {
+                    press();
+                }
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                release();
+                if (!tapToTalk()) {
+                    release();
+                } else {
+                    talk.setPressed(false);
+                    talk.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                }
                 break;
             default:
                 break;
@@ -696,7 +750,7 @@ public class MainActivity extends Activity {
             talk.show(speaker, service.isReplaying() ? "replay" : "is talking", color, service.level(), true);
         } else if (connected) {
             color = Theme.ACCENT;
-            talk.show("HOLD", "to talk", color, 0, false);
+            talk.show(tapToTalk() ? "TAP" : "HOLD", "to talk", color, 0, false);
         } else {
             color = Theme.OFF;
             talk.show("WAIT", "", color, 0, false);
@@ -849,6 +903,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         ticker.removeCallbacks(tick);
+        // In tap mode nothing is being held, so do not leave the microphone open out of sight.
+        if (tapToTalk() && service != null && !service.isSendingSound()) service.stopTalking();
         super.onPause();
     }
 
