@@ -1,6 +1,12 @@
 package com.walkie.talkie;
 
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
+import java.util.Locale;
+
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
 
 /** Small rules for text that comes from other people or protects the channel. Plain Java. */
 final class Safety {
@@ -27,13 +33,31 @@ final class Safety {
         return clean.isEmpty() ? "?" : clean;
     }
 
-    /** Twenty random characters in groups of four: about 99 bits, far beyond guessing. */
+    /** Sixteen random characters in groups of four: about 79 bits, and still easy to type. */
     static String newPassphrase(SecureRandom random) {
         StringBuilder out = new StringBuilder();
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 16; i++) {
             if (i > 0 && i % 4 == 0) out.append('-');
             out.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
         }
+        return out.toString();
+    }
+
+    /** The family password as the app uses it: capitals, spaces and dashes are forgiven. */
+    static String familyKey(String typed) {
+        return typed.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Pd}]", "");
+    }
+
+    /**
+     * The relay login password, worked out from the family password. The relay is only ever given
+     * this, which cannot be turned back into the password that encrypts the voices.
+     */
+    static String relayPassword(String typed) throws GeneralSecurityException {
+        PBEKeySpec spec = new PBEKeySpec(familyKey(typed).toCharArray(),
+                "squawk-relay-v1".getBytes(StandardCharsets.UTF_8), 600_000, 192);
+        byte[] raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+        StringBuilder out = new StringBuilder();
+        for (byte b : raw) out.append(ALPHABET.charAt((b & 0xff) % ALPHABET.length()));
         return out.toString();
     }
 }

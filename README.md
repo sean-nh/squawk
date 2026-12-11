@@ -22,32 +22,40 @@ The free allowance is 1 GB of traffic a month, and the service stops when it run
 A deployment with no connections for 30 days is stopped, and deleted 30 days after that
 if you do not restart it.
 
-## 2. Set up the first phone
+## 2. Pick the family password (once)
 
-1. Send `Squawk.apk` to the phone, open it, and allow installing from that source.
-2. Enter a call sign, a channel name, a passphrase and the relay details. For the passphrase, tap
-   **Make a strong one** (it needs at least 12 characters).
-3. Tap **Connect** and allow the microphone and notifications.
+The app already has this family's relay address and the relay username `radio` built in
+(change them under **Advanced settings** if you run your own).
+
+1. On the first phone, enter a call sign and a **Family password** of at least 12 characters
+   (or tap **Make a strong one**). Write it down.
+2. Tap **Advanced settings** > **Copy relay password**.
+3. In the relay console, under **Access Control** > **Authentication**, edit the `radio` login
+   (or add it) and paste that as its password.
+4. Back in Squawk, tap **Connect** and allow the microphone and notifications.
+
+The relay is only given a password made from the family one, so it cannot work out the
+password that encrypts the voices.
 
 ## 3. Add everyone else
 
-1. On a connected phone, tap **Invite** and send the message to your friend.
-2. They install the app, copy the whole message, tap **Paste invite**, add a call sign and connect.
+They install the app, enter a call sign and the family password, and tap **Connect**.
+Capitals, spaces and dashes in the password don't matter. **Invite** sends them the download
+link; tell them the password yourself.
 
-The invite contains the relay login and passphrase. Anyone who gets it can listen and talk.
-To lock someone out, change the relay password and the passphrase, then send new invites.
-
+To lock someone out, pick a new family password, update the relay login, and tell everyone else.
 ## Using it
 
 - Hold the round button to talk. Your theme colour means idle, red is you, green is someone else.
 - **Replay** plays the latest message again, including one that arrived while you were talking.
 - **Mute** silences incoming voices. **Replay** still plays the latest one.
+- The phone vibrates as someone starts talking. Turn that off under **Options**. Silent and
+  do-not-disturb modes stop it too.
 - Under **Options** on the setup screen: pick a colour (Amber, Ice or Violet), or let the
   volume-down button talk. The button works only while Squawk is open on screen.
 - Phones that can hear each other show the same four-character **CODE** at the top. If the codes
-  differ, send a fresh invite. Capitals in the channel name don't matter; in the passphrase they do.
-- Everyone needs version 4.0 or newer: it cannot hear older versions, or they it. If your channel
-  name has capital letters, put 4.1 on every phone.
+  differ, retype the family password. Capitals in the channel name don't matter.
+- Put version 5.0 on every phone. Phones older than 4.0 cannot hear it at all.
 - **Leave** disconnects. Nothing plays or records during a phone call.
 - Messages stamped more than 5 minutes off are ignored, so keep phones on automatic time.
 - Volume is the phone's media volume. Music is turned down while someone talks.
@@ -61,10 +69,11 @@ To lock someone out, change the relay password and the passphrase, then send new
 ## Security
 
 - Voice and call signs are encrypted on the phone (AES-256-GCM, key from the channel name and
-  passphrase). The relay cannot read them, and the connection to it uses TLS.
+  password). The relay cannot read them, and the connection to it uses TLS.
 - The passphrase and relay password are stored encrypted with a key held by the Android Keystore.
 - Everyone on a channel shares one key. Anyone holding it can listen, talk and use any call sign.
-- The invite is not encrypted. Send it only through an app you trust, and delete it afterwards.
+- The family password is the only secret, and this app and the relay address are public, so make
+  it long and random. With your own relay settings, the invite carries the passwords unencrypted.
 - The relay provider can still see IP addresses, and when and how much you talk.
 
 ## Code and tests

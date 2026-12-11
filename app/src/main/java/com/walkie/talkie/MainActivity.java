@@ -25,6 +25,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -47,6 +48,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.security.SecureRandom;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,17 +56,23 @@ import java.util.Locale;
 import java.util.Map;
 
 public class MainActivity extends Activity {
+    /** Key, label, hint, and the value a new install starts with. */
     private static final String[][] FIELDS = {
-            {"name", "Your call sign", "e.g. Maverick", "YOU"},
-            {"channel", "Channel name (capitals don't matter)", "e.g. family", "CHANNEL"},
-            {"passphrase", "Channel passphrase", "12 or more characters", "CHANNEL"},
-            {"host", "Relay address", "from your relay's overview page", "RELAY"},
-            {"user", "Relay username", "", "RELAY"},
-            {"password", "Relay password", "", "RELAY"},
+            {"name", "Your call sign", "e.g. Maverick", ""},
+            {"passphrase", "Family password", "12 or more characters", ""},
+            {"channel", "Channel name (capitals don't matter)", "e.g. family", "family"},
+            // This family's own relay. Anyone else can replace it under Advanced settings.
+            {"host", "Relay address", "from your relay's overview page", "ybf0fa04.aka.us-east-1.emqxsl.com"},
+            {"user", "Relay username", "", "radio"},
+            {"password", "Relay password", "", ""},
     };
+    private static final String APP_LINK = "https://github.com/sean-nh/squawk/releases/latest/download/Squawk.apk";
     private static final int[] BADGES = {0xFF3DDC84, 0xFFFFB000, 0xFF35D6F5, 0xFFB794FF, 0xFFFF7AA2, 0xFFE2E86B};
 
     private final Map<String, EditText> inputs = new LinkedHashMap<>();
+    private CheckBox ownPassword;
+    private View advanced;
+    private Button advancedToggle;
     private SharedPreferences prefs;
     private WalkieService service;
     private boolean bound;
@@ -145,47 +153,16 @@ public class MainActivity extends Activity {
     private View buildSetup() {
         LinearLayout form = column();
         form.setPadding(dp(20), dp(20), dp(20), dp(24));
-
         form.addView(new HeroView(this), new LinearLayout.LayoutParams(-1, dp(86)));
 
-        Button paste = button("Paste invite", false);
-        paste.setOnClickListener(v -> pasteInvite());
-        form.addView(paste, spaced(16));
+        // What everyone needs: a name and one password.
+        field(card(form, "YOU"), "name");
 
-        LinearLayout card = null;
-        String section = "";
-        for (String[] f : FIELDS) {
-            if (!f[3].equals(section)) {
-                section = f[3];
-                card = card(form, section);
-            }
-            card.addView(text(f[1], 12, Theme.MUTED), spaced(8));
-            EditText e = new EditText(this);
-            e.setHint(f[2]);
-            e.setHintTextColor(Theme.OFF);
-            e.setTextColor(Theme.TEXT);
-            e.setSingleLine(true);
-            e.setBackground(box(Theme.BACKGROUND, Theme.EDGE, 10));
-            e.setPadding(dp(14), dp(12), dp(14), dp(12));
-            e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-            e.setInputType(inputType(f[0], false));
-            e.setTypeface(Typeface.DEFAULT); // password fields default to a different font
-            e.setId(1000 + inputs.size()); // a stable id lets Android keep typed text across rotation
-            if (f[0].equals("name")) e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
-            e.setText(Vault.get(prefs, f[0]));
-            inputs.put(f[0], e);
-            card.addView(e, new LinearLayout.LayoutParams(-1, -2));
-            if (f[0].equals("passphrase")) {
-                Button make = button("Make a strong one", false);
-                make.setTextSize(13);
-                make.setOnClickListener(v -> {
-                    inputs.get("passphrase").setText(Safety.newPassphrase(new SecureRandom()));
-                    toast("New passphrase made. Send everyone a new invite after you connect.");
-                });
-                card.addView(make, spaced(8));
-            }
-        }
-
+        LinearLayout secret = card(form, "PASSWORD");
+        TextView label = field(secret, "passphrase");
+        TextView note = text("Everyone types the same one. Capitals, spaces and dashes don't matter.",
+                12, Theme.MUTED);
+        secret.addView(note, spaced(6));
         CheckBox reveal = check("Show passwords", false);
         reveal.setOnCheckedChangeListener((b, on) -> {
             if (on) {
@@ -198,9 +175,27 @@ public class MainActivity extends Activity {
                 inputs.get(key).setTypeface(Typeface.DEFAULT);
             }
         });
-        card.addView(reveal, spaced(8));
+        secret.addView(reveal, spaced(8));
+        Button make = button("Make a strong one", false);
+        make.setTextSize(13);
+        make.setOnClickListener(v -> {
+            inputs.get("passphrase").setText(Safety.newPassphrase(new SecureRandom()));
+            reveal.setChecked(true);
+            toast("Write it down: everyone types this same password.");
+        });
+        secret.addView(make, spaced(8));
+        Button single = button("Switch to one password", false);
+        single.setTextSize(13);
+        secret.addView(single, spaced(8));
+
+        Button go = button("CONNECT", true);
+        go.setOnClickListener(v -> connect());
+        form.addView(go, spaced(18));
 
         LinearLayout options = card(form, "OPTIONS");
+        CheckBox vibrate = check("Vibrate when someone talks", prefs.getBoolean("vibrate", true));
+        vibrate.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("vibrate", on).apply());
+        options.addView(vibrate, spaced(4));
         CheckBox volume = check("Volume-down button talks", prefs.getBoolean("volumeTalk", false));
         volume.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("volumeTalk", on).apply());
         options.addView(volume, spaced(4));
@@ -236,14 +231,113 @@ public class MainActivity extends Activity {
         }
         options.addView(skins, spaced(4));
 
-        Button go = button("CONNECT", true);
-        go.setOnClickListener(v -> connect());
-        form.addView(go, spaced(18));
+        advancedToggle = button("Advanced settings", false);
+        advancedToggle.setTextSize(13);
+        advancedToggle.setOnClickListener(v -> showAdvanced(advanced.getVisibility() != View.VISIBLE));
+        form.addView(advancedToggle, spaced(14));
+
+        LinearLayout more = column();
+        advanced = more;
+        Button paste = button("Paste invite", false);
+        paste.setOnClickListener(v -> pasteInvite());
+        more.addView(paste, spaced(14));
+        field(card(more, "CHANNEL"), "channel");
+        LinearLayout relay = card(more, "RELAY");
+        field(relay, "host");
+        field(relay, "user");
+        ownPassword = check("Separate relay password", Vault.ownRelayPassword(prefs));
+        ownPassword.setId(2000 + inputs.size());
+        relay.addView(ownPassword, spaced(8));
+        LinearLayout separate = column();
+        field(separate, "password");
+        relay.addView(separate);
+        LinearLayout owner = column();
+        Button copy = button("Copy relay password", false);
+        copy.setTextSize(13);
+        copy.setOnClickListener(v -> copyRelayPassword());
+        owner.addView(copy, spaced(8));
+        owner.addView(text("Only for whoever runs the relay: set the relay login's password to this, once.",
+                12, Theme.MUTED), spaced(4));
+        relay.addView(owner);
+        form.addView(more);
+
+        Runnable arrange = () -> {
+            boolean own = ownPassword.isChecked();
+            label.setText(own ? "Channel passphrase" : "Family password");
+            note.setVisibility(own ? View.GONE : View.VISIBLE);
+            single.setVisibility(own ? View.VISIBLE : View.GONE);
+            separate.setVisibility(own ? View.VISIBLE : View.GONE);
+            owner.setVisibility(own ? View.GONE : View.VISIBLE);
+        };
+        ownPassword.setOnCheckedChangeListener((b, on) -> arrange.run());
+        single.setOnClickListener(v -> {
+            ownPassword.setChecked(false);
+            inputs.get("passphrase").setText("");
+            inputs.get("passphrase").requestFocus();
+            toast("Type the family password everyone will use");
+        });
+        arrange.run();
+        showAdvanced(false);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(form);
         return scroll;
+    }
+
+    private void showAdvanced(boolean open) {
+        advanced.setVisibility(open ? View.VISIBLE : View.GONE);
+        advancedToggle.setText(open ? "Hide advanced settings" : "Advanced settings");
+    }
+
+    /** Adds a labelled box to a card and returns the label. */
+    private TextView field(LinearLayout into, String key) {
+        String[] f = null;
+        for (String[] each : FIELDS) {
+            if (each[0].equals(key)) f = each;
+        }
+        TextView label = text(f[1], 12, Theme.MUTED);
+        into.addView(label, spaced(8));
+        EditText e = new EditText(this);
+        e.setHint(f[2]);
+        e.setHintTextColor(Theme.OFF);
+        e.setTextColor(Theme.TEXT);
+        e.setSingleLine(true);
+        e.setBackground(box(Theme.BACKGROUND, Theme.EDGE, 10));
+        e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        e.setInputType(inputType(key, false));
+        e.setTypeface(Typeface.DEFAULT); // password fields default to a different font
+        e.setId(1000 + inputs.size()); // a stable id lets Android keep typed text across rotation
+        if (key.equals("name")) e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
+        String saved = Vault.get(prefs, key);
+        e.setText(saved.isEmpty() ? f[3] : saved);
+        inputs.put(key, e);
+        into.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        return label;
+    }
+
+    /** For setting up the relay: it is given a password made from the family one, never that one. */
+    private void copyRelayPassword() {
+        String typed = inputs.get("passphrase").getText().toString();
+        if (Safety.familyKey(typed).length() < Safety.MIN_PASSPHRASE) {
+            toast("Enter the family password first (" + Safety.MIN_PASSPHRASE + " characters or more)");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                ClipData clip = ClipData.newPlainText("Relay password", Safety.relayPassword(typed));
+                PersistableBundle hide = new PersistableBundle();
+                hide.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                clip.getDescription().setExtras(hide);
+                runOnUiThread(() -> {
+                    getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+                    toast("Relay password copied. Paste it into your relay's login.");
+                });
+            } catch (GeneralSecurityException e) {
+                runOnUiThread(() -> toast("This phone could not make the relay password"));
+            }
+        }).start();
     }
 
     private LinearLayout card(LinearLayout parent, String title) {
@@ -277,6 +371,7 @@ public class MainActivity extends Activity {
             return;
         }
         for (int i = 0; i < Invite.KEYS.length; i++) inputs.get(Invite.KEYS[i]).setText(values[i]);
+        ownPassword.setChecked(true); // an invite carries both passwords
         if (Build.VERSION.SDK_INT >= 28) {
             clipboard.clearPrimaryClip();
         } else {
@@ -286,20 +381,47 @@ public class MainActivity extends Activity {
     }
 
     private void shareInvite() {
+        boolean own = Vault.ownRelayPassword(prefs);
+        boolean standard = true;
+        for (String[] f : FIELDS) {
+            if (!f[3].isEmpty()) standard &= prefs.getString(f[0], "").equalsIgnoreCase(f[3]);
+        }
+        if (!own && standard) { // friends need no secrets in writing: just the app and the password
+            share("Join me on Squawk.\n1. Install it: " + APP_LINK
+                    + "\n2. Enter your name and our family password. I will tell you the password separately.");
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Share invite?")
                 .setMessage("The invite holds your relay login and channel passphrase. "
                         + "Anyone who gets it can listen and talk, so send it only to people you trust.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Share", (d, w) -> {
+                .setPositiveButton("Share", (d, w) -> new Thread(() -> {
                     String[] values = new String[Invite.KEYS.length];
                     for (int i = 0; i < values.length; i++) values[i] = Vault.get(prefs, Invite.KEYS[i]);
-                    Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_TEXT, "Join me on Squawk. Copy this whole message, "
-                                    + "open the app and tap Paste invite.\n\n" + Invite.encode(values));
-                    startActivity(Intent.createChooser(send, "Share invite"));
-                })
+                    if (!own) {
+                        try {
+                            for (int i = 0; i < values.length; i++) {
+                                if (Invite.KEYS[i].equals("password")) {
+                                    values[i] = Safety.relayPassword(Vault.get(prefs, "passphrase"));
+                                } else if (Invite.KEYS[i].equals("passphrase")) {
+                                    values[i] = Safety.familyKey(values[i]);
+                                }
+                            }
+                        } catch (GeneralSecurityException e) {
+                            return;
+                        }
+                    }
+                    String invite = "Join me on Squawk. Copy this whole message, open the app, "
+                            + "tap Advanced settings, then Paste invite.\n\n" + Invite.encode(values);
+                    runOnUiThread(() -> share(invite));
+                }).start())
                 .show();
+    }
+
+    private void share(String message) {
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message);
+        startActivity(Intent.createChooser(send, "Share invite"));
     }
 
     // ---- radio screen ----
@@ -570,7 +692,7 @@ public class MainActivity extends Activity {
 
     /** One badge per person on the channel, rebuilt only when something changes. */
     private void showRoster(List<String> online, String speaker) {
-        String match = service.code();
+        String match = service.isConnected() ? service.code() : "";
         String key = online + "|" + speaker + "|" + match;
         if (key.equals(shownRoster)) return;
         shownRoster = key;
@@ -607,22 +729,28 @@ public class MainActivity extends Activity {
         for (Map.Entry<String, EditText> e : inputs.entrySet()) {
             Vault.put(edit, e.getKey(), e.getValue().getText().toString());
         }
+        edit.putBoolean("ownRelayPassword", ownPassword.isChecked());
         edit.apply();
     }
 
     private void connect() {
         SharedPreferences.Editor edit = prefs.edit();
+        boolean own = ownPassword.isChecked();
+        edit.putBoolean("ownRelayPassword", own);
         for (String[] f : FIELDS) {
+            if (f[0].equals("password") && !own) continue; // made from the family password
             EditText input = inputs.get(f[0]);
             String value = input.getText().toString();
             if (!f[0].equals("password") && !f[0].equals("passphrase")) value = value.trim();
             if (value.isEmpty()) {
-                toast("Fill in: " + f[1]);
+                toast("Fill in: " + (f[0].equals("passphrase") && own ? "Channel passphrase" : f[1]));
+                if (!f[0].equals("name") && !f[0].equals("passphrase")) showAdvanced(true);
                 input.requestFocus();
                 return;
             }
-            if (f[0].equals("passphrase") && value.length() < Safety.MIN_PASSPHRASE) {
-                toast("The passphrase needs at least " + Safety.MIN_PASSPHRASE + " characters. Tap Make a strong one.");
+            int length = own ? value.length() : Safety.familyKey(value).length();
+            if (f[0].equals("passphrase") && length < Safety.MIN_PASSPHRASE) {
+                toast("The password needs at least " + Safety.MIN_PASSPHRASE + " characters. Tap Make a strong one.");
                 input.requestFocus();
                 return;
             }

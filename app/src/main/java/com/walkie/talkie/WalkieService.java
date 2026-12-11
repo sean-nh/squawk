@@ -24,6 +24,9 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
 import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
@@ -85,6 +88,8 @@ public class WalkieService extends Service {
     private volatile boolean replaying;
     private volatile boolean muted;
     private long lastHello;
+    private long buzzedFor;
+    private long buzzedUntil;
     private String notified = "";
     private final long me = new SecureRandom().nextLong();
     private int seq;
@@ -273,7 +278,11 @@ public class WalkieService extends Service {
     private void open(SharedPreferences prefs) {
         try {
             name = prefs.getString("name", "");
-            protocol = new Protocol(prefs.getString("channel", ""), Vault.get(prefs, "passphrase"));
+            boolean own = Vault.ownRelayPassword(prefs);
+            String passphrase = Vault.get(prefs, "passphrase");
+            if (!own) passphrase = Safety.familyKey(passphrase);
+            String relayPassword = own ? Vault.get(prefs, "password") : Safety.relayPassword(passphrase);
+            protocol = new Protocol(prefs.getString("channel", ""), passphrase);
             code = protocol.code;
             changed();
 
@@ -308,7 +317,7 @@ public class WalkieService extends Service {
 
             MqttConnectOptions o = new MqttConnectOptions();
             o.setUserName(prefs.getString("user", ""));
-            o.setPassword(Vault.get(prefs, "password").toCharArray());
+            o.setPassword(relayPassword.toCharArray());
             o.setAutomaticReconnect(true);
             o.setMaxReconnectDelay(15_000);
             o.setCleanSession(true);
@@ -326,7 +335,7 @@ public class WalkieService extends Service {
                     int code = e.getReasonCode();
                     if (code == MqttException.REASON_CODE_FAILED_AUTHENTICATION
                             || code == MqttException.REASON_CODE_NOT_AUTHORIZED) {
-                        setStatus("Relay refused the login");
+                        setStatus(own ? "Relay refused the login" : "Relay refused the password");
                         return;
                     }
                     setStatus("Cannot reach relay, retrying...");
@@ -468,6 +477,10 @@ public class WalkieService extends Service {
         }
 
         if (p.type == Protocol.AUDIO) {
+            // Buzz once as each message starts, not on every piece of it.
+            if (!talking && (p.sender != buzzedFor || now > buzzedUntil)) buzz();
+            buzzedFor = p.sender;
+            buzzedUntil = now + 3000;
             if (replaying) { // live voice wins over a replay
                 replaying = false;
                 playQueue.clear();
@@ -484,10 +497,28 @@ public class WalkieService extends Service {
             updateNotification("Last heard: " + p.name);
             if (!talking) playQueue.offer(p.audio);
         } else if (p.type == Protocol.END && speakerId == p.sender && speaker != null) {
+            buzzedUntil = 0;
             speakerUntil = 0;
             playQueue.offer(new byte[0]);
         }
         changed();
+    }
+
+    /** A double tap, as a notification, so the phone's silent and do-not-disturb settings apply. */
+    @SuppressWarnings("deprecation")
+    private void buzz() {
+        Vibrator vibrator = getSystemService(Vibrator.class);
+        if (!getSharedPreferences("walkie", MODE_PRIVATE).getBoolean("vibrate", true)
+                || vibrator == null || !vibrator.hasVibrator() || inCall()) {
+            return;
+        }
+        VibrationEffect effect = VibrationEffect.createWaveform(new long[]{0, 70, 90, 70}, -1);
+        if (Build.VERSION.SDK_INT >= 33) {
+            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION));
+        } else {
+            vibrator.vibrate(effect, new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
+        }
     }
 
     private void playLoop() {

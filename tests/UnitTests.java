@@ -64,10 +64,20 @@ public class UnitTests {
         java.security.SecureRandom secure = new java.security.SecureRandom();
         for (int i = 0; i < 1000; i++) {
             String s = Safety.newPassphrase(secure);
-            shaped &= s.matches("([a-hj-km-np-z2-9]{4}-){4}[a-hj-km-np-z2-9]{4}") && s.length() >= Safety.MIN_PASSPHRASE;
+            shaped &= s.matches("([a-hj-km-np-z2-9]{4}-){3}[a-hj-km-np-z2-9]{4}") && s.length() >= Safety.MIN_PASSPHRASE;
             made.add(s);
         }
         check(shaped && made.size() == 1000, "generated passphrases are well formed and never repeat");
+
+        check(Safety.familyKey(" Abcd-EFGH ijkl\u2013mnop ").equals("abcdefghijklmnop"),
+                "capitals, spaces and dashes in the family password are forgiven");
+        String relay = Safety.relayPassword("blue horse river lamp");
+        check(relay.matches("[a-z2-9]{24}") && relay.equals(Safety.relayPassword("Blue-Horse-River-Lamp"))
+                && !relay.equals(Safety.relayPassword("blue horse river lamb")),
+                "relay password is steady for one family password and differs for another");
+        check(!relay.contains("blue") && !new Protocol("family", relay).topic.equals(
+                new Protocol("family", Safety.familyKey("blue horse river lamp")).topic),
+                "relay password does not open the channel");
 
         double signal = 0, noise = 0;
         for (int i = 0; i < 8000; i++) {

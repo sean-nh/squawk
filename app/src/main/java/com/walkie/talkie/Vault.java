@@ -26,6 +26,12 @@ final class Vault {
         return key.equals("passphrase") || key.equals("password");
     }
 
+    /** True for a setup with its own relay password; false when one family password does both jobs. */
+    static boolean ownRelayPassword(SharedPreferences prefs) {
+        // Settings saved before this choice existed always had their own.
+        return prefs.getBoolean("ownRelayPassword", !get(prefs, "password").isEmpty());
+    }
+
     static void put(SharedPreferences.Editor edit, String key, String value) {
         if (!isSecret(key) || value.isEmpty()) {
             edit.putString(key, value);
