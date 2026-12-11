@@ -104,5 +104,8 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 
 The APK is written to `%LOCALAPPDATA%\Android\build\WalkieTalkie\app\outputs\apk\release\`.
 
-It is signed with this PC's debug key (`%USERPROFILE%\.android\debug.keystore`). Keep that file:
-an APK signed with a different key cannot update an installed copy.
+It is signed with the release key in `%USERPROFILE%\.squawk-signing\`. Back up that whole folder and
+keep it private: without it no new version can update an installed copy. On a PC without the key,
+the release APK is built unsigned.
+
+Versions up to 5.3 used a different key, so moving to 5.4 means uninstalling Squawk once first.

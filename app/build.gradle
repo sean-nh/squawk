@@ -11,14 +11,31 @@ android {
         applicationId 'com.walkie.talkie'
         minSdk 26
         targetSdk 36
-        versionCode 11
-        versionName '5.3'
+        versionCode 12
+        versionName '5.4'
+    }
+
+    // The release key lives outside the project: %USERPROFILE%\.squawk-signing
+    def keyDir = new File(System.getProperty('user.home'), '.squawk-signing')
+    def keyFile = new File(keyDir, 'signing.properties')
+
+    signingConfigs {
+        if (keyFile.exists()) {
+            release {
+                def key = new Properties()
+                keyFile.withInputStream { key.load(it) }
+                storeFile new File(keyDir, key.storeFile)
+                storePassword key.storePassword
+                keyAlias key.keyAlias
+                keyPassword key.keyPassword
+            }
+        }
     }
 
     buildTypes {
-        // Signed with this PC's debug key, which is enough for installing by hand.
         release {
-            signingConfig signingConfigs.debug
+            // Without the key the release APK is left unsigned, never signed with another one.
+            signingConfig signingConfigs.findByName('release')
             minifyEnabled false
         }
     }
