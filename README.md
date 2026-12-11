@@ -5,7 +5,7 @@ Push-to-talk over the internet for Android 8 and newer. Install `Squawk.apk`
 
 <p>
   <img src="screenshots/setup.png" width="230" alt="Setup screen">
-  <img src="screenshots/idle-ice.png" width="230" alt="Ready to talk, Ice theme">
+  <img src="screenshots/idle.png" width="230" alt="Ready to talk">
   <img src="screenshots/receiving.png" width="230" alt="Receiving">
 </p>
 
@@ -30,7 +30,7 @@ if you do not restart it.
 
 ## 3. Add everyone else
 
-1. On a connected phone, tap **Share invite** and send the message to your friend.
+1. On a connected phone, tap **Invite** and send the message to your friend.
 2. They install the app, copy the whole message, tap **Paste invite**, add a call sign and connect.
 
 The invite contains the relay login and passphrase. Anyone who gets it can listen and talk.
@@ -39,10 +39,10 @@ To lock someone out, change the relay password and the passphrase, then send new
 ## Using it
 
 - Hold the round button to talk. Your theme colour means idle, red is you, green is someone else.
-- **Replay last message** plays the latest message again, including one that arrived while you were talking.
+- **Replay** plays the latest message again, including one that arrived while you were talking.
 - Under **Options** on the setup screen: pick a colour (Amber, Ice or Violet), or let the
   volume-down button talk. The button works only while Squawk is open on screen.
-- Everyone needs version 3.0 or newer. It does not hear version 2.0.
+- Everyone needs version 3.0 or newer. **Leave** disconnects. It does not hear version 2.0.
 - Messages stamped more than 5 minutes off are ignored, so keep phones on automatic time.
 - Volume is the phone's media volume. Music is turned down while someone talks.
 - One person is heard at a time. A transmission stops after 60 seconds.
@@ -55,7 +55,7 @@ To lock someone out, change the relay password and the passphrase, then send new
 
 - `app/` - the Android app.
 - `tests/UnitTests.java` - encryption, audio compression and invite codes.
-- `tests/TestRelay.java` - a stand-in relay for one PC (login `tester` / `secret123`).
+- `tests/TestRelay.java` - a stand-in relay for one PC (login `tester` / `secret123`). An optional second argument delays messages by up to that many milliseconds.
 - `tests/Bot.java` - a simulated friend that talks and listens through the stand-in relay.
 
 The debug build also trusts `app/src/debug/res/raw/test_ca.pem`, the stand-in relay's throwaway

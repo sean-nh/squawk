@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.ThreadLocalRandom;
 import javax.net.ssl.*;
 
 /** Just enough of an MQTT broker (TLS, QoS 0) to test Squawk on one PC. Listens on localhost only. */
@@ -13,6 +14,12 @@ public class TestRelay {
     static final class Client {
         String id = "?";
         OutputStream out;
+        volatile long lastDue;
+        final ScheduledExecutorService queue = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r);
+            t.setDaemon(true);
+            return t;
+        });
 
         synchronized void send(int header, byte[] body) throws IOException {
             ByteArrayOutputStream b = new ByteArrayOutputStream();
@@ -29,12 +36,28 @@ public class TestRelay {
         }
     }
 
+    static int jitterMs; // optional second argument: delay deliveries by up to this long
+
+    /** Queues a delivery for later while keeping each client's messages in order, as TCP would. */
+    static void deliver(Client to, byte[] body) {
+        long due = Math.max(to.lastDue, System.currentTimeMillis() + ThreadLocalRandom.current().nextInt(jitterMs));
+        to.lastDue = due;
+        to.queue.schedule(() -> {
+            try {
+                to.send(0x30, body);
+            } catch (IOException gone) {
+                clients.remove(to);
+            }
+        }, due - System.currentTimeMillis(), TimeUnit.MILLISECONDS);
+    }
+
     static void log(String s) {
         System.out.println(System.currentTimeMillis() + " " + s);
         System.out.flush();
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length > 1) jitterMs = Integer.parseInt(args[1]);
         KeyStore ks = KeyStore.getInstance("PKCS12");
         try (InputStream in = new FileInputStream(args[0])) {
             ks.load(in, "testpass".toCharArray());
@@ -97,6 +120,10 @@ public class TestRelay {
                     log("PUBLISH " + c.id + " " + length);
                     for (Map.Entry<Client, Set<String>> e : clients.entrySet()) {
                         if (e.getValue().contains(topic)) {
+                            if (jitterMs > 0) {
+                                deliver(e.getKey(), body);
+                                continue;
+                            }
                             try {
                                 e.getKey().send(0x30, body);
                             } catch (IOException gone) {

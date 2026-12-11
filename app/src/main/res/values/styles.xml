@@ -6,4 +6,11 @@
         <item name="android:statusBarColor">@color/background</item>
         <item name="android:navigationBarColor">@color/background</item>
     </style>
+    <!-- The other skins, so cursors, text selection and dialogs match too. -->
+    <style name="Squawk.Ice">
+        <item name="android:colorAccent">#35D6F5</item>
+    </style>
+    <style name="Squawk.Violet">
+        <item name="android:colorAccent">#B794FF</item>
+    </style>
 </resources>

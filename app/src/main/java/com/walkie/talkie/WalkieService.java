@@ -310,6 +310,7 @@ public class WalkieService extends Service {
         try {
             c.subscribe(protocol.topic, 0);
             if (client != c) return;
+            if (lastHeard.startsWith("Connection lost")) lastHeard = "";
             setStatus("Connected");
             send(Protocol.HERE, null, 0);
         } catch (Exception e) {
@@ -578,6 +579,10 @@ public class WalkieService extends Service {
             for (int chunks = 0; talking && turn == talkTurn && chunks < MAX_TALK_CHUNKS; chunks++) {
                 int n = mic.read(pcm, 0, CHUNK);
                 if (n <= 0) break;
+                if (!isConnected()) { // do not let someone keep talking into nothing
+                    lastHeard = "Connection lost: not everything was sent";
+                    break;
+                }
                 for (int i = 0; i < n; i++) out[i] = Protocol.encode(pcm[i]);
                 send(Protocol.AUDIO, out, n);
                 level = loudness(out, n);

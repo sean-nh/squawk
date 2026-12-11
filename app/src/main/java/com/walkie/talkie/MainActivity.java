@@ -24,6 +24,8 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
@@ -34,7 +36,6 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -69,6 +70,7 @@ public class MainActivity extends Activity {
     private TextView channel;
     private TextView status;
     private TextView last;
+    private TextView count;
     private LinearLayout roster;
     private ScopeView scope;
     private TalkButton talk;
@@ -90,9 +92,12 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle state) {
-        super.onCreate(state);
         prefs = getSharedPreferences("walkie", MODE_PRIVATE);
-        Theme.use(prefs.getInt("skin", 0));
+        int skin = prefs.getInt("skin", 0);
+        Theme.use(skin);
+        if (skin == 1) setTheme(R.style.Squawk_Ice);
+        if (skin == 2) setTheme(R.style.Squawk_Violet);
+        super.onCreate(state);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         getWindow().setStatusBarColor(Theme.BACKGROUND);
         getWindow().setNavigationBarColor(Theme.BACKGROUND);
@@ -124,25 +129,7 @@ public class MainActivity extends Activity {
         LinearLayout form = column();
         form.setPadding(dp(20), dp(20), dp(20), dp(24));
 
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView logo = new ImageView(this);
-        Drawable mark = getDrawable(R.drawable.ic_radio).mutate();
-        mark.setTint(Theme.ACCENT);
-        logo.setImageDrawable(mark);
-        header.addView(logo, new LinearLayout.LayoutParams(dp(60), dp(60)));
-        LinearLayout titles = column();
-        TextView title = text("SQUAWK", 36, Theme.ACCENT);
-        title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        title.setLetterSpacing(0.18f);
-        title.setShadowLayer(dp(5), 0, 0, Theme.alpha(Theme.ACCENT, 90));
-        title.setPadding(dp(12), dp(8), dp(12), dp(6));
-        titles.addView(title);
-        TextView tagline = text("Push to talk, any distance", 14, Theme.MUTED);
-        tagline.setPadding(dp(12), 0, 0, dp(2));
-        titles.addView(tagline);
-        header.addView(titles);
-        form.addView(header);
+        form.addView(new HeroView(this), new LinearLayout.LayoutParams(-1, dp(86)));
 
         Button paste = button("Paste invite", false);
         paste.setOnClickListener(v -> pasteInvite());
@@ -271,82 +258,123 @@ public class MainActivity extends Activity {
 
     @SuppressLint("ClickableViewAccessibility")
     private View buildRadio() {
-        boolean sideways = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        Configuration config = getResources().getConfiguration();
+        boolean sideways = config.orientation == Configuration.ORIENTATION_LANDSCAPE;
+        boolean compact = sideways || config.screenHeightDp < 720;
         LinearLayout v = column();
         v.setPadding(dp(18), dp(12), dp(18), dp(12));
 
         LinearLayout panel = column();
         panel.setBackground(new Screen(getResources().getDisplayMetrics().density));
-        panel.setPadding(dp(18), dp(12), dp(18), dp(12));
+        panel.setPadding(dp(18), dp(10), dp(18), dp(10));
         LinearLayout top = new LinearLayout(this);
-        led = text("●", 14, Theme.OFF);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        led = fixed("\u25CF", 13, Theme.OFF);
         led.setPadding(0, 0, dp(8), 0);
-        status = text("", 13, Theme.MUTED);
+        status = fixed("", 13, Theme.MUTED);
         status.setTypeface(Typeface.MONOSPACE);
+        status.setSingleLine(true);
+        status.setEllipsize(TextUtils.TruncateAt.END);
+        count = fixed("", 11, Theme.alpha(Theme.ACCENT, 210));
+        count.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         top.addView(led);
         top.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView lock = text("ENCRYPTED", 11, Theme.alpha(Theme.ACCENT, 190));
-        lock.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        top.addView(lock);
+        top.addView(count);
         panel.addView(top);
-        channel = text("", 30, Theme.ACCENT);
+        channel = fixed("", compact ? 24 : 30, Theme.ACCENT);
         channel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         channel.setSingleLine(true);
+        channel.setEllipsize(TextUtils.TruncateAt.END);
         channel.setShadowLayer(dp(5), 0, 0, Theme.alpha(Theme.ACCENT, 90));
-        channel.setPadding(dp(12), dp(4), dp(12), dp(4));
+        channel.setPadding(dp(12), dp(2), dp(12), dp(2));
         LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, -2);
         wide.setMargins(-dp(12), 0, -dp(12), 0);
         panel.addView(channel, wide);
         scope = new ScopeView(this);
-        panel.addView(scope, new LinearLayout.LayoutParams(-1, dp(sideways ? 28 : 44)));
-        last = text("", 12, Theme.MUTED);
+        panel.addView(scope, new LinearLayout.LayoutParams(-1, dp(compact ? 28 : 46)));
+        last = fixed("", 12, Theme.MUTED);
         last.setTypeface(Typeface.MONOSPACE);
-        last.setMinLines(1);
+        last.setSingleLine(true);
+        last.setEllipsize(TextUtils.TruncateAt.END);
         panel.addView(last);
 
         roster = new LinearLayout(this);
         roster.setGravity(Gravity.CENTER_VERTICAL);
         HorizontalScrollView people = new HorizontalScrollView(this);
         people.setHorizontalScrollBarEnabled(false);
+        people.setHorizontalFadingEdgeEnabled(true); // shows there are more people off to the side
+        people.setFadingEdgeLength(dp(36));
         people.addView(roster);
 
         talk = new TalkButton(this);
         talk.setOnTouchListener(this::onTalkTouch);
 
-        replay = button("▶  Replay last message", false);
+        LinearLayout bar = new LinearLayout(this);
+        replay = tile("Replay", R.drawable.ic_replay, "Replay last message");
         replay.setOnClickListener(b -> {
             if (service != null) service.replay();
         });
-
-        LinearLayout bottom = new LinearLayout(this);
-        Button invite = button("Share invite", false);
+        Button invite = tile("Invite", R.drawable.ic_invite, "Share invite");
         invite.setOnClickListener(b -> shareInvite());
-        Button leave = button("Disconnect", false);
+        Button leave = tile("Leave", R.drawable.ic_leave, "Disconnect");
         leave.setOnClickListener(b -> {
             if (service != null) service.disconnect();
             show(false);
         });
-        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, -2, 1);
-        half.setMarginEnd(dp(8));
-        bottom.addView(invite, half);
-        bottom.addView(leave, new LinearLayout.LayoutParams(0, -2, 1));
+        for (Button b : new Button[]{replay, invite, leave}) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+            if (b != replay) p.setMarginStart(dp(8));
+            bar.addView(b, p);
+        }
 
-        LinearLayout info = sideways ? column() : v;
+        if (!sideways) {
+            v.addView(panel, new LinearLayout.LayoutParams(-1, -2));
+            v.addView(people, spaced(8));
+            v.addView(talk, new LinearLayout.LayoutParams(-1, 0, 1));
+            v.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+            return v;
+        }
+        // Sideways the left column scrolls if it must, so no control is ever cut off.
+        LinearLayout info = column();
         info.addView(panel, new LinearLayout.LayoutParams(-1, -2));
-        info.addView(people, spaced(10));
-        if (sideways) {
-            info.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
-        } else {
-            info.addView(talk, new LinearLayout.LayoutParams(-1, 0, 1));
-        }
-        info.addView(replay, spaced(0));
-        info.addView(bottom, spaced(8));
-        if (sideways) {
-            v.setOrientation(LinearLayout.HORIZONTAL);
-            v.addView(info, new LinearLayout.LayoutParams(0, -1, 1));
-            v.addView(talk, new LinearLayout.LayoutParams(0, -1, 1));
-        }
+        info.addView(people, spaced(8));
+        info.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        info.addView(bar, spaced(8));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(info);
+        v.setOrientation(LinearLayout.HORIZONTAL);
+        v.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
+        v.addView(talk, new LinearLayout.LayoutParams(0, -1, 1));
         return v;
+    }
+
+    /** Text that grows with the system font setting only so far, so the radio keeps its shape. */
+    private TextView fixed(String value, int size, int color) {
+        TextView t = text(value, size, color);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, size * fontScale());
+        return t;
+    }
+
+    private float fontScale() {
+        return Math.min(1.25f, getResources().getConfiguration().fontScale);
+    }
+
+    private Button tile(String label, int icon, String description) {
+        Button b = button(label, false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12 * fontScale());
+        b.setSingleLine(true);
+        b.setContentDescription(description);
+        Drawable d = getDrawable(icon).mutate();
+        d.setTint(Theme.ACCENT);
+        d.setBounds(0, 0, dp(22), dp(22));
+        b.setCompoundDrawables(null, d, null, null);
+        b.setCompoundDrawablePadding(dp(2));
+        b.setPadding(dp(4), dp(10), dp(4), dp(8));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(dp(60));
+        return b;
     }
 
     private boolean onTalkTouch(View view, MotionEvent event) {
@@ -371,6 +399,7 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2);
         } else if (service.isConnected()) {
             talk.setPressed(true);
+            talk.animate().scaleX(0.97f).scaleY(0.97f).setDuration(80).start();
             talk.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             service.startTalking();
         }
@@ -378,6 +407,7 @@ public class MainActivity extends Activity {
 
     private void release() {
         talk.setPressed(false);
+        talk.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
         if (service == null) return;
         service.stopTalking();
         refresh();
@@ -417,8 +447,12 @@ public class MainActivity extends Activity {
         boolean connected = service.isConnected();
         status.setText(service.status());
         channel.setText(prefs.getString("channel", "").toUpperCase(Locale.getDefault()));
-        last.setText(service.lastHeard());
-        showRoster(service.online(), service.speaker());
+        String heard = service.lastHeard();
+        last.setText(heard.isEmpty() ? (connected ? "Standing by" : "") : heard);
+        List<String> online = service.online();
+        count.setText(connected ? (online.size() + 1) + " ON" : "");
+        count.setContentDescription((online.size() + 1) + " on this channel, counting you");
+        showRoster(online, service.speaker());
         boolean canReplay = service.canReplay();
         replay.setEnabled(canReplay);
         replay.setAlpha(canReplay ? 1f : 0.4f);
@@ -454,7 +488,9 @@ public class MainActivity extends Activity {
         shownRoster = key;
         roster.removeAllViews();
         if (online.isEmpty()) {
-            roster.addView(chip("No one else is on yet", Theme.OFF, false));
+            TextView alone = fixed("No one else is on yet", 13, Theme.MUTED);
+            alone.setPadding(dp(4), dp(8), dp(4), dp(8));
+            roster.addView(alone);
             return;
         }
         for (String name : online) {
@@ -463,12 +499,12 @@ public class MainActivity extends Activity {
     }
 
     private View chip(String name, int color, boolean talking) {
-        TextView t = text("●  " + name, 14, talking ? 0xFF08130C : Theme.TEXT);
-        android.text.SpannableString s = new android.text.SpannableString(t.getText());
-        s.setSpan(new android.text.style.ForegroundColorSpan(talking ? 0xFF08130C : color), 0, 1, 0);
-        t.setText(s);
-        t.setBackground(box(talking ? Theme.GREEN : Theme.PANEL, talking ? Theme.GREEN : Theme.EDGE, 20));
-        t.setPadding(dp(12), dp(7), dp(14), dp(7));
+        TextView t = fixed(name, 14, talking ? 0xFF08130C : Theme.TEXT);
+        t.setBackground(box(talking ? Theme.GREEN : Theme.PANEL, talking ? Theme.GREEN : Theme.EDGE, 22));
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setCompoundDrawables(new Avatar(name, talking ? Theme.TEXT : color, dp(24)), null, null, null);
+        t.setCompoundDrawablePadding(dp(8));
+        t.setPadding(dp(5), dp(5), dp(14), dp(5));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
         p.setMarginEnd(dp(8));
         t.setLayoutParams(p);
@@ -534,6 +570,7 @@ public class MainActivity extends Activity {
         status.setText("Connecting...");
         channel.setText(prefs.getString("channel", "").toUpperCase(Locale.getDefault()));
         last.setText("");
+        count.setText("");
         shownRoster = null;
         roster.removeAllViews();
         replay.setEnabled(false);
@@ -569,6 +606,11 @@ public class MainActivity extends Activity {
     // ---- little view helpers ----
 
     private void show(boolean on) {
+        View coming = on ? radio : setup;
+        if (coming.getVisibility() != View.VISIBLE) {
+            coming.setAlpha(0f);
+            coming.animate().alpha(1f).setDuration(220).start();
+        }
         setup.setVisibility(on ? View.GONE : View.VISIBLE);
         radio.setVisibility(on ? View.VISIBLE : View.GONE);
     }
