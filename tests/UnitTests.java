@@ -18,6 +18,14 @@ public class UnitTests {
         Protocol wrongPass = new Protocol("family", "wrong horse!");
         Protocol wrongChannel = new Protocol("work", "correct horse");
 
+        Protocol capitals = new Protocol("  FaMiLy ", "correct horse");
+        check(capitals.topic.equals(a.topic) && capitals.code.equals(a.code),
+                "capitals and spaces around the channel name do not matter");
+        check(a.code.matches("[A-HJKMNP-Z2-9]{4}") && a.code.equals(b.code)
+                && !a.code.equals(wrongPass.code) && !a.code.equals(wrongChannel.code),
+                "channel code matches only for the same channel and passphrase");
+        check(!new Protocol("family", "Correct horse").topic.equals(a.topic), "capitals in the passphrase still matter");
+
         byte[] audio = new byte[1600];
         new Random(1).nextBytes(audio);
         byte[] sealed = a.seal(Protocol.AUDIO, -42L, 7, "Zoë 🎙", audio, audio.length);

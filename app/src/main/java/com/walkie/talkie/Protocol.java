@@ -6,6 +6,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.Locale;
 
 import javax.crypto.Cipher;
 import javax.crypto.SecretKeyFactory;
@@ -36,9 +37,14 @@ final class Protocol {
     private final SecureRandom random = new SecureRandom();
     /** Relay topic derived from the key, so the relay never sees the channel name. */
     final String topic;
+    /** Four characters shown on screen: phones that can hear each other show the same ones. */
+    final String code;
+    private static final String CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
     Protocol(String channel, String passphrase) throws GeneralSecurityException {
-        byte[] salt = ("walkie-v3:" + channel).getBytes(StandardCharsets.UTF_8);
+        // "Family" and "family" are the same channel.
+        String room = channel.trim().toLowerCase(Locale.ROOT);
+        byte[] salt = ("walkie-v3:" + room).getBytes(StandardCharsets.UTF_8);
         PBEKeySpec spec = new PBEKeySpec(passphrase.toCharArray(), salt, 600_000, 256);
         byte[] raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
         key = new SecretKeySpec(raw, "AES");
@@ -49,6 +55,12 @@ final class Protocol {
         StringBuilder t = new StringBuilder("walkie/");
         for (int i = 0; i < 16; i++) t.append(String.format("%02x", digest[i] & 0xff));
         topic = t.toString();
+
+        sha.update("code".getBytes(StandardCharsets.UTF_8));
+        byte[] check = sha.digest(raw);
+        StringBuilder c = new StringBuilder();
+        for (int i = 0; i < 4; i++) c.append(CODE_LETTERS.charAt((check[i] & 0xff) % CODE_LETTERS.length()));
+        code = c.toString();
     }
 
     /** A recorded message replayed later than this is ignored. Phone clocks agree far more closely. */

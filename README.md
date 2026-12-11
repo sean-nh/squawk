@@ -44,7 +44,10 @@ To lock someone out, change the relay password and the passphrase, then send new
 - **Mute** silences incoming voices. **Replay** still plays the latest one.
 - Under **Options** on the setup screen: pick a colour (Amber, Ice or Violet), or let the
   volume-down button talk. The button works only while Squawk is open on screen.
-- Everyone needs version 4.0 or newer: it cannot hear older versions, or they it.
+- Phones that can hear each other show the same four-character **CODE** at the top. If the codes
+  differ, send a fresh invite. Capitals in the channel name don't matter; in the passphrase they do.
+- Everyone needs version 4.0 or newer: it cannot hear older versions, or they it. If your channel
+  name has capital letters, put 4.1 on every phone.
 - **Leave** disconnects. Nothing plays or records during a phone call.
 - Messages stamped more than 5 minutes off are ignored, so keep phones on automatic time.
 - Volume is the phone's media volume. Music is turned down while someone talks.

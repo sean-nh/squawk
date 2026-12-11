@@ -92,6 +92,7 @@ public class WalkieService extends Service {
     private volatile MqttClient client;
     private volatile Protocol protocol;
     private volatile String name = "";
+    private volatile String code = "";
     private volatile boolean running;
     private volatile boolean talking;
     private volatile int talkTurn;
@@ -153,6 +154,10 @@ public class WalkieService extends Service {
 
     String status() {
         return status;
+    }
+
+    String code() {
+        return code;
     }
 
     String speaker() {
@@ -257,6 +262,7 @@ public class WalkieService extends Service {
         wakeLock.acquire();
         player = new Thread(this::playLoop, "walkie-play");
         player.start();
+        code = "";
         setStatus("Connecting...");
 
         SharedPreferences p = getSharedPreferences("walkie", MODE_PRIVATE);
@@ -268,6 +274,8 @@ public class WalkieService extends Service {
         try {
             name = prefs.getString("name", "");
             protocol = new Protocol(prefs.getString("channel", ""), Vault.get(prefs, "passphrase"));
+            code = protocol.code;
+            changed();
 
             String host = prefs.getString("host", "").trim()
                     .replaceFirst("^[a-zA-Z0-9+]+://", "")
@@ -370,6 +378,7 @@ public class WalkieService extends Service {
         }
         lastHeard = "";
         level = 0;
+        code = "";
         setStatus("Not connected");
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();

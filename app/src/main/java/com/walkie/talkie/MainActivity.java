@@ -56,7 +56,7 @@ import java.util.Map;
 public class MainActivity extends Activity {
     private static final String[][] FIELDS = {
             {"name", "Your call sign", "e.g. Maverick", "YOU"},
-            {"channel", "Channel name", "e.g. family", "CHANNEL"},
+            {"channel", "Channel name (capitals don't matter)", "e.g. family", "CHANNEL"},
             {"passphrase", "Channel passphrase", "12 or more characters", "CHANNEL"},
             {"host", "Relay address", "from your relay's overview page", "RELAY"},
             {"user", "Relay username", "", "RELAY"},
@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
     private View radio;
     private TextView led;
     private TextView channel;
+    private TextView code;
     private TextView status;
     private TextView last;
     private TextView count;
@@ -334,9 +335,16 @@ public class MainActivity extends Activity {
         channel.setEllipsize(TextUtils.TruncateAt.END);
         channel.setShadowLayer(dp(5), 0, 0, Theme.alpha(Theme.ACCENT, 90));
         channel.setPadding(dp(12), dp(2), dp(12), dp(2));
-        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, -2);
-        wide.setMargins(-dp(12), 0, -dp(12), 0);
-        panel.addView(channel, wide);
+        code = fixed("", 12, Theme.alpha(Theme.ACCENT, 210));
+        code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        code.setGravity(Gravity.END);
+        LinearLayout name = new LinearLayout(this);
+        name.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams stretch = new LinearLayout.LayoutParams(0, -2, 1);
+        stretch.setMarginStart(-dp(12)); // room for the glow around the lettering
+        name.addView(channel, stretch);
+        name.addView(code);
+        panel.addView(name);
         scope = new ScopeView(this);
         panel.addView(scope, new LinearLayout.LayoutParams(-1, dp(compact ? 28 : 46)));
         last = fixed("", 12, Theme.MUTED);
@@ -512,6 +520,7 @@ public class MainActivity extends Activity {
         List<String> online = service.online();
         count.setText(connected ? (online.size() + 1) + " ON" : "");
         count.setContentDescription((online.size() + 1) + " on this channel, counting you");
+        showCode(service.code());
         showRoster(online, service.speaker());
         boolean canReplay = service.canReplay();
         replay.setEnabled(canReplay);
@@ -553,14 +562,22 @@ public class MainActivity extends Activity {
         mute.setContentDescription(muted ? "Muted. Tap to hear voices again" : "Mute incoming voices");
     }
 
+    private void showCode(String value) {
+        code.setText(value.isEmpty() ? "" : "CODE\n" + value);
+        // Spelled out, so a screen reader does not try to say it as a word.
+        code.setContentDescription("Channel code " + String.join(" ", value.split("")));
+    }
+
     /** One badge per person on the channel, rebuilt only when something changes. */
     private void showRoster(List<String> online, String speaker) {
-        String key = online + "|" + speaker;
+        String match = service.code();
+        String key = online + "|" + speaker + "|" + match;
         if (key.equals(shownRoster)) return;
         shownRoster = key;
         roster.removeAllViews();
         if (online.isEmpty()) {
-            TextView alone = fixed("No one else is on yet", 13, Theme.MUTED);
+            TextView alone = fixed(match.isEmpty() ? "No one else is on yet"
+                    : "No one else is on yet.\nTheir code must be " + match + " too.", 13, Theme.MUTED);
             alone.setPadding(dp(4), dp(8), dp(4), dp(8));
             roster.addView(alone);
             return;
@@ -643,6 +660,7 @@ public class MainActivity extends Activity {
         channel.setText(prefs.getString("channel", "").toUpperCase(Locale.getDefault()));
         last.setText("");
         count.setText("");
+        code.setText("");
         shownRoster = null;
         roster.removeAllViews();
         replay.setEnabled(false);
