@@ -13,8 +13,11 @@ import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,12 +26,15 @@ import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -37,31 +43,37 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class MainActivity extends Activity {
     private static final String[][] FIELDS = {
-            {"name", "Your call sign", "e.g. Maverick"},
-            {"channel", "Channel name", "e.g. family"},
-            {"passphrase", "Channel passphrase", "8 or more characters"},
-            {"host", "Relay address", "from your relay's overview page"},
-            {"user", "Relay username", ""},
-            {"password", "Relay password", ""},
+            {"name", "Your call sign", "e.g. Maverick", "YOU"},
+            {"channel", "Channel name", "e.g. family", "CHANNEL"},
+            {"passphrase", "Channel passphrase", "8 or more characters", "CHANNEL"},
+            {"host", "Relay address", "from your relay's overview page", "RELAY"},
+            {"user", "Relay username", "", "RELAY"},
+            {"password", "Relay password", "", "RELAY"},
     };
+    private static final int[] BADGES = {0xFF3DDC84, 0xFFFFB000, 0xFF35D6F5, 0xFFB794FF, 0xFFFF7AA2, 0xFFE2E86B};
 
     private final Map<String, EditText> inputs = new LinkedHashMap<>();
     private SharedPreferences prefs;
     private WalkieService service;
     private boolean bound;
+    private boolean volumeHeld;
 
     private View setup;
     private View radio;
     private TextView led;
     private TextView channel;
     private TextView status;
-    private TextView who;
     private TextView last;
+    private LinearLayout roster;
+    private ScopeView scope;
     private TalkButton talk;
+    private Button replay;
+    private String shownRoster;
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override
@@ -80,7 +92,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("walkie", MODE_PRIVATE);
+        Theme.use(prefs.getInt("skin", 0));
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        getWindow().setStatusBarColor(Theme.BACKGROUND);
+        getWindow().setNavigationBarColor(Theme.BACKGROUND);
 
         LinearLayout root = column();
         root.setBackgroundColor(Theme.BACKGROUND);
@@ -107,25 +122,46 @@ public class MainActivity extends Activity {
 
     private View buildSetup() {
         LinearLayout form = column();
-        form.setPadding(dp(20), dp(24), dp(20), dp(24));
-        TextView title = text("SQUAWK", 40, Theme.AMBER);
+        form.setPadding(dp(20), dp(20), dp(20), dp(24));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        Drawable mark = getDrawable(R.drawable.ic_radio).mutate();
+        mark.setTint(Theme.ACCENT);
+        logo.setImageDrawable(mark);
+        header.addView(logo, new LinearLayout.LayoutParams(dp(60), dp(60)));
+        LinearLayout titles = column();
+        TextView title = text("SQUAWK", 36, Theme.ACCENT);
         title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        title.setLetterSpacing(0.2f);
-        form.addView(title);
-        form.addView(text("Push to talk, any distance", 15, Theme.MUTED));
+        title.setLetterSpacing(0.18f);
+        title.setShadowLayer(dp(5), 0, 0, Theme.alpha(Theme.ACCENT, 90));
+        title.setPadding(dp(12), dp(8), dp(12), dp(6));
+        titles.addView(title);
+        TextView tagline = text("Push to talk, any distance", 14, Theme.MUTED);
+        tagline.setPadding(dp(12), 0, 0, dp(2));
+        titles.addView(tagline);
+        header.addView(titles);
+        form.addView(header);
 
         Button paste = button("Paste invite", false);
         paste.setOnClickListener(v -> pasteInvite());
         form.addView(paste, spaced(16));
 
+        LinearLayout card = null;
+        String section = "";
         for (String[] f : FIELDS) {
-            form.addView(text(f[1].toUpperCase(java.util.Locale.ROOT), 12, Theme.MUTED), spaced(10));
+            if (!f[3].equals(section)) {
+                section = f[3];
+                card = card(form, section);
+            }
+            card.addView(text(f[1], 12, Theme.MUTED), spaced(8));
             EditText e = new EditText(this);
             e.setHint(f[2]);
             e.setHintTextColor(Theme.OFF);
             e.setTextColor(Theme.TEXT);
             e.setSingleLine(true);
-            e.setBackground(box(Theme.PANEL, Theme.EDGE));
+            e.setBackground(box(Theme.BACKGROUND, Theme.EDGE, 10));
             e.setPadding(dp(14), dp(12), dp(14), dp(12));
             e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
             e.setInputType(inputType(f[0], false));
@@ -134,29 +170,62 @@ public class MainActivity extends Activity {
             if (f[0].equals("name")) e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
             e.setText(prefs.getString(f[0], ""));
             inputs.put(f[0], e);
-            form.addView(e, new LinearLayout.LayoutParams(-1, -2));
+            card.addView(e, new LinearLayout.LayoutParams(-1, -2));
         }
 
-        CheckBox reveal = new CheckBox(this);
-        reveal.setText("Show passwords");
-        reveal.setTextColor(Theme.MUTED);
-        reveal.setButtonTintList(ColorStateList.valueOf(Theme.AMBER));
+        CheckBox reveal = check("Show passwords", false);
         reveal.setOnCheckedChangeListener((b, on) -> {
             for (String key : new String[]{"passphrase", "password"}) {
                 inputs.get(key).setInputType(inputType(key, on));
                 inputs.get(key).setTypeface(Typeface.DEFAULT);
             }
         });
-        form.addView(reveal, spaced(8));
+        card.addView(reveal, spaced(8));
+
+        LinearLayout options = card(form, "OPTIONS");
+        CheckBox volume = check("Volume-down button talks", prefs.getBoolean("volumeTalk", false));
+        volume.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("volumeTalk", on).apply());
+        options.addView(volume, spaced(4));
+        options.addView(text("Colour", 12, Theme.MUTED), spaced(8));
+        LinearLayout skins = new LinearLayout(this);
+        for (int i = 0; i < Theme.NAMES.length; i++) {
+            int skin = i;
+            boolean chosen = prefs.getInt("skin", 0) == i;
+            Button b = button((chosen ? "● " : "○ ") + Theme.NAMES[i], false);
+            b.setTextSize(13);
+            b.setTextColor(Theme.accentOf(i));
+            b.setContentDescription(Theme.NAMES[i] + (chosen ? " colour, selected" : " colour"));
+            b.setOnClickListener(v -> {
+                saveFields();
+                prefs.edit().putInt("skin", skin).apply();
+                recreate();
+            });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i > 0) p.setMarginStart(dp(8));
+            skins.addView(b, p);
+        }
+        options.addView(skins, spaced(4));
 
         Button go = button("CONNECT", true);
         go.setOnClickListener(v -> connect());
-        form.addView(go, spaced(16));
+        form.addView(go, spaced(18));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(form);
         return scroll;
+    }
+
+    private LinearLayout card(LinearLayout parent, String title) {
+        LinearLayout card = column();
+        card.setBackground(box(Theme.PANEL, Theme.EDGE, 14));
+        card.setPadding(dp(14), dp(10), dp(14), dp(14));
+        TextView heading = text(title, 12, Theme.ACCENT);
+        heading.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        heading.setLetterSpacing(0.2f);
+        card.addView(heading);
+        parent.addView(card, spaced(14));
+        return card;
     }
 
     private static int inputType(String key, boolean reveal) {
@@ -202,33 +271,52 @@ public class MainActivity extends Activity {
 
     @SuppressLint("ClickableViewAccessibility")
     private View buildRadio() {
-        boolean sideways = getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        boolean sideways = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout v = column();
-        v.setPadding(dp(20), dp(12), dp(20), dp(12));
+        v.setPadding(dp(18), dp(12), dp(18), dp(12));
 
         LinearLayout panel = column();
-        panel.setBackground(box(Theme.PANEL, Theme.EDGE));
-        panel.setPadding(dp(16), dp(12), dp(16), dp(12));
+        panel.setBackground(new Screen(getResources().getDisplayMetrics().density));
+        panel.setPadding(dp(18), dp(12), dp(18), dp(12));
         LinearLayout top = new LinearLayout(this);
-        led = text("●", 16, Theme.OFF);
+        led = text("●", 14, Theme.OFF);
         led.setPadding(0, 0, dp(8), 0);
-        status = text("", 14, Theme.MUTED);
+        status = text("", 13, Theme.MUTED);
         status.setTypeface(Typeface.MONOSPACE);
         top.addView(led);
-        top.addView(status);
+        top.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView lock = text("ENCRYPTED", 11, Theme.alpha(Theme.ACCENT, 190));
+        lock.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        top.addView(lock);
         panel.addView(top);
-        channel = text("", 28, Theme.AMBER);
+        channel = text("", 30, Theme.ACCENT);
         channel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         channel.setSingleLine(true);
-        panel.addView(channel);
-        who = text("", 14, Theme.TEXT);
-        who.setMaxLines(3);
-        panel.addView(who);
+        channel.setShadowLayer(dp(5), 0, 0, Theme.alpha(Theme.ACCENT, 90));
+        channel.setPadding(dp(12), dp(4), dp(12), dp(4));
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, -2);
+        wide.setMargins(-dp(12), 0, -dp(12), 0);
+        panel.addView(channel, wide);
+        scope = new ScopeView(this);
+        panel.addView(scope, new LinearLayout.LayoutParams(-1, dp(sideways ? 28 : 44)));
         last = text("", 12, Theme.MUTED);
+        last.setTypeface(Typeface.MONOSPACE);
+        last.setMinLines(1);
         panel.addView(last);
+
+        roster = new LinearLayout(this);
+        roster.setGravity(Gravity.CENTER_VERTICAL);
+        HorizontalScrollView people = new HorizontalScrollView(this);
+        people.setHorizontalScrollBarEnabled(false);
+        people.addView(roster);
+
         talk = new TalkButton(this);
         talk.setOnTouchListener(this::onTalkTouch);
+
+        replay = button("▶  Replay last message", false);
+        replay.setOnClickListener(b -> {
+            if (service != null) service.replay();
+        });
 
         LinearLayout bottom = new LinearLayout(this);
         Button invite = button("Share invite", false);
@@ -243,19 +331,21 @@ public class MainActivity extends Activity {
         bottom.addView(invite, half);
         bottom.addView(leave, new LinearLayout.LayoutParams(0, -2, 1));
 
-        if (!sideways) {
-            v.addView(panel, new LinearLayout.LayoutParams(-1, -2));
-            v.addView(talk, new LinearLayout.LayoutParams(-1, 0, 1));
-            v.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
-            return v;
+        LinearLayout info = sideways ? column() : v;
+        info.addView(panel, new LinearLayout.LayoutParams(-1, -2));
+        info.addView(people, spaced(10));
+        if (sideways) {
+            info.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        } else {
+            info.addView(talk, new LinearLayout.LayoutParams(-1, 0, 1));
         }
-        v.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout side = column();
-        side.addView(panel, new LinearLayout.LayoutParams(-1, -2));
-        side.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
-        side.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
-        v.addView(side, new LinearLayout.LayoutParams(0, -1, 1));
-        v.addView(talk, new LinearLayout.LayoutParams(0, -1, 1));
+        info.addView(replay, spaced(0));
+        info.addView(bottom, spaced(8));
+        if (sideways) {
+            v.setOrientation(LinearLayout.HORIZONTAL);
+            v.addView(info, new LinearLayout.LayoutParams(0, -1, 1));
+            v.addView(talk, new LinearLayout.LayoutParams(0, -1, 1));
+        }
         return v;
     }
 
@@ -264,24 +354,59 @@ public class MainActivity extends Activity {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 if (!talk.hits(event.getX(), event.getY())) return false;
-                if (!hasMic()) {
-                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2);
-                } else if (service.isConnected()) {
-                    talk.setPressed(true);
-                    talk.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                    service.startTalking();
-                }
+                press();
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                talk.setPressed(false);
-                service.stopTalking();
-                refresh();
+                release();
                 break;
             default:
                 break;
         }
         return true;
+    }
+
+    private void press() {
+        if (!hasMic()) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2);
+        } else if (service.isConnected()) {
+            talk.setPressed(true);
+            talk.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            service.startTalking();
+        }
+    }
+
+    private void release() {
+        talk.setPressed(false);
+        if (service == null) return;
+        service.stopTalking();
+        refresh();
+    }
+
+    // Volume-down as a talk key, for use without looking at the screen.
+    private boolean volumeTalks(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && service != null && service.isRunning()
+                && prefs.getBoolean("volumeTalk", false);
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (!volumeTalks(keyCode)) return super.onKeyDown(keyCode, event);
+        if (event.getRepeatCount() == 0) {
+            volumeHeld = true;
+            press();
+        }
+        return true;
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && volumeHeld) {
+            volumeHeld = false;
+            release();
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
     }
 
     private void refresh() {
@@ -291,30 +416,74 @@ public class MainActivity extends Activity {
 
         boolean connected = service.isConnected();
         status.setText(service.status());
-        channel.setText(prefs.getString("channel", ""));
-        List<String> online = service.online();
-        who.setText(online.isEmpty() ? "No one else is on yet" : "Online: " + String.join(", ", online));
+        channel.setText(prefs.getString("channel", "").toUpperCase(Locale.getDefault()));
         last.setText(service.lastHeard());
+        showRoster(service.online(), service.speaker());
+        boolean canReplay = service.canReplay();
+        replay.setEnabled(canReplay);
+        replay.setAlpha(canReplay ? 1f : 0.4f);
 
         String speaker = service.speaker();
+        int color;
+        boolean live = false;
         if (service.isTalking()) {
             long s = service.talkingSeconds();
-            talk.show("ON AIR", String.format(java.util.Locale.ROOT, "%d:%02d / 1:00", s / 60, s % 60),
-                    Theme.RED, service.level());
-            led.setTextColor(Theme.RED);
+            color = Theme.RED;
+            live = true;
+            talk.show("ON AIR", String.format(Locale.ROOT, "%d:%02d / 1:00", s / 60, s % 60),
+                    color, service.level(), true);
         } else if (speaker != null) {
-            talk.show(speaker, "is talking", Theme.GREEN, service.level());
-            led.setTextColor(Theme.GREEN);
+            color = Theme.GREEN;
+            live = true;
+            talk.show(speaker, service.isReplaying() ? "replay" : "is talking", color, service.level(), true);
         } else if (connected) {
-            talk.show("HOLD", "to talk", Theme.AMBER, 0);
-            led.setTextColor(Theme.GREEN);
+            color = Theme.ACCENT;
+            talk.show("HOLD", "to talk", color, 0, false);
         } else {
-            talk.show("WAIT", "", Theme.OFF, 0);
-            led.setTextColor(Theme.OFF);
+            color = Theme.OFF;
+            talk.show("WAIT", "", color, 0, false);
+        }
+        led.setTextColor(connected ? (live ? color : Theme.GREEN) : Theme.OFF);
+        scope.show(color, service.level(), live);
+    }
+
+    /** One badge per person on the channel, rebuilt only when something changes. */
+    private void showRoster(List<String> online, String speaker) {
+        String key = online + "|" + speaker;
+        if (key.equals(shownRoster)) return;
+        shownRoster = key;
+        roster.removeAllViews();
+        if (online.isEmpty()) {
+            roster.addView(chip("No one else is on yet", Theme.OFF, false));
+            return;
+        }
+        for (String name : online) {
+            roster.addView(chip(name, BADGES[Math.floorMod(name.hashCode(), BADGES.length)], name.equals(speaker)));
         }
     }
 
+    private View chip(String name, int color, boolean talking) {
+        TextView t = text("●  " + name, 14, talking ? 0xFF08130C : Theme.TEXT);
+        android.text.SpannableString s = new android.text.SpannableString(t.getText());
+        s.setSpan(new android.text.style.ForegroundColorSpan(talking ? 0xFF08130C : color), 0, 1, 0);
+        t.setText(s);
+        t.setBackground(box(talking ? Theme.GREEN : Theme.PANEL, talking ? Theme.GREEN : Theme.EDGE, 20));
+        t.setPadding(dp(12), dp(7), dp(14), dp(7));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+        p.setMarginEnd(dp(8));
+        t.setLayoutParams(p);
+        return t;
+    }
+
     // ---- connecting ----
+
+    private void saveFields() {
+        SharedPreferences.Editor edit = prefs.edit();
+        for (Map.Entry<String, EditText> e : inputs.entrySet()) {
+            edit.putString(e.getKey(), e.getValue().getText().toString());
+        }
+        edit.apply();
+    }
 
     private void connect() {
         SharedPreferences.Editor edit = prefs.edit();
@@ -363,10 +532,14 @@ public class MainActivity extends Activity {
         startForegroundService(new Intent(this, WalkieService.class));
         show(true);
         status.setText("Connecting...");
-        channel.setText(prefs.getString("channel", ""));
-        who.setText("");
+        channel.setText(prefs.getString("channel", "").toUpperCase(Locale.getDefault()));
         last.setText("");
-        talk.show("WAIT", "", Theme.OFF, 0);
+        shownRoster = null;
+        roster.removeAllViews();
+        replay.setEnabled(false);
+        replay.setAlpha(0.4f);
+        talk.show("WAIT", "", Theme.OFF, 0, false);
+        scope.show(Theme.OFF, 0, false);
     }
 
     private boolean hasMic() {
@@ -381,6 +554,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        volumeHeld = false;
+        if (talk != null) talk.setPressed(false);
         if (service != null) {
             service.stopTalking();
             service.setListener(null);
@@ -413,25 +588,38 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    private CheckBox check(String label, boolean on) {
+        CheckBox c = new CheckBox(this);
+        c.setText(label);
+        c.setTextColor(Theme.TEXT);
+        c.setButtonTintList(ColorStateList.valueOf(Theme.ACCENT));
+        c.setChecked(on);
+        return c;
+    }
+
     private Button button(String label, boolean primary) {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
-        b.setTextSize(16);
-        b.setTextColor(primary ? Theme.BACKGROUND : Theme.AMBER);
+        b.setTextSize(15);
+        b.setTextColor(primary ? Theme.BACKGROUND : Theme.ACCENT);
         b.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         b.setStateListAnimator(null);
-        b.setBackground(primary ? box(Theme.AMBER, Theme.AMBER) : box(Theme.PANEL, Theme.EDGE));
-        b.setMinHeight(dp(52));
+        GradientDrawable face = primary
+                ? box(Theme.ACCENT, Theme.ACCENT, 12)
+                : box(Theme.PANEL, Theme.EDGE, 12);
+        b.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(Theme.alpha(primary ? 0xFFFFFFFF : Theme.ACCENT, 70)), face, null));
+        b.setMinHeight(dp(50));
         b.setGravity(Gravity.CENTER);
         return b;
     }
 
-    private GradientDrawable box(int fill, int edge) {
+    private GradientDrawable box(int fill, int edge, int radius) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
         d.setStroke(dp(1), edge);
-        d.setCornerRadius(dp(10));
+        d.setCornerRadius(dp(radius));
         return d;
     }
 

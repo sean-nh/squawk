@@ -27,6 +27,7 @@ final class Protocol {
         byte type;
         long sender;
         int seq;
+        long time;
         String name;
         byte[] audio;
     }
@@ -37,7 +38,7 @@ final class Protocol {
     final String topic;
 
     Protocol(String channel, String passphrase) throws GeneralSecurityException {
-        byte[] salt = ("walkie-v1:" + channel).getBytes(StandardCharsets.UTF_8);
+        byte[] salt = ("walkie-v2:" + channel).getBytes(StandardCharsets.UTF_8);
         PBEKeySpec spec = new PBEKeySpec(passphrase.toCharArray(), salt, 200_000, 256);
         byte[] raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
         key = new SecretKeySpec(raw, "AES");
@@ -50,12 +51,24 @@ final class Protocol {
         topic = t.toString();
     }
 
+    /** A recorded message replayed later than this is ignored. Phone clocks agree far more closely. */
+    static final long MAX_AGE_MS = 5 * 60_000;
+
+    static boolean isFresh(Packet p, long now) {
+        return Math.abs(now - p.time) <= MAX_AGE_MS;
+    }
+
     byte[] seal(byte type, long sender, int seq, String name, byte[] audio, int audioLength)
+            throws GeneralSecurityException {
+        return seal(type, sender, seq, name, audio, audioLength, System.currentTimeMillis());
+    }
+
+    byte[] seal(byte type, long sender, int seq, String name, byte[] audio, int audioLength, long time)
             throws GeneralSecurityException {
         byte[] n = name.getBytes(StandardCharsets.UTF_8);
         if (n.length > 60) n = Arrays.copyOf(n, 60);
-        ByteBuffer plain = ByteBuffer.allocate(1 + 8 + 4 + 1 + n.length + audioLength);
-        plain.put(type).putLong(sender).putInt(seq).put((byte) n.length).put(n);
+        ByteBuffer plain = ByteBuffer.allocate(1 + 8 + 4 + 8 + 1 + n.length + audioLength);
+        plain.put(type).putLong(sender).putInt(seq).putLong(time).put((byte) n.length).put(n);
         if (audioLength > 0) plain.put(audio, 0, audioLength);
 
         byte[] nonce = new byte[NONCE];
@@ -77,6 +90,7 @@ final class Protocol {
             p.type = b.get();
             p.sender = b.getLong();
             p.seq = b.getInt();
+            p.time = b.getLong();
             byte[] n = new byte[b.get() & 0xff];
             b.get(n);
             p.name = new String(n, StandardCharsets.UTF_8);

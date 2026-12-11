@@ -5,7 +5,7 @@ Push-to-talk over the internet for Android 8 and newer. Install `Squawk.apk`
 
 <p>
   <img src="screenshots/setup.png" width="230" alt="Setup screen">
-  <img src="screenshots/talking.png" width="230" alt="Talking">
+  <img src="screenshots/idle-ice.png" width="230" alt="Ready to talk, Ice theme">
   <img src="screenshots/receiving.png" width="230" alt="Receiving">
 </p>
 
@@ -38,7 +38,12 @@ To lock someone out, change the relay password and the passphrase, then send new
 
 ## Using it
 
-- Hold the round button to talk. Amber is idle, red is you, green is someone else.
+- Hold the round button to talk. Your theme colour means idle, red is you, green is someone else.
+- **Replay last message** plays the latest message again, including one that arrived while you were talking.
+- Under **Options** on the setup screen: pick a colour (Amber, Ice or Violet), or let the
+  volume-down button talk. The button works only while Squawk is open on screen.
+- Everyone needs version 3.0 or newer. It does not hear version 2.0.
+- Messages stamped more than 5 minutes off are ignored, so keep phones on automatic time.
 - Volume is the phone's media volume. Music is turned down while someone talks.
 - One person is heard at a time. A transmission stops after 60 seconds.
 - You only hear messages sent while you are connected.

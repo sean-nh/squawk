@@ -61,6 +61,13 @@ public class UnitTests {
         }
         check(monotonic, "every sample value compresses without wrapping");
 
+        long now = System.currentTimeMillis();
+        check(Protocol.isFresh(b.open(a.seal(Protocol.HERE, 1, 1, "n", null, 0)), now), "new message is accepted");
+        check(!Protocol.isFresh(b.open(a.seal(Protocol.HERE, 1, 1, "n", null, 0, now - 6 * 60_000)), now),
+                "message recorded 6 minutes ago is rejected");
+        check(Protocol.isFresh(b.open(a.seal(Protocol.HERE, 1, 1, "n", null, 0, now + 60_000)), now),
+                "a one-minute clock difference is tolerated");
+
         String[] settings = {"family", "pa ss=word&é", "abc.emqxsl.com", "user", "p@ss w0rd "};
         String invite = Invite.encode(settings);
         check(Arrays.equals(Invite.decode(invite), settings), "invite round trip");

@@ -72,7 +72,13 @@ public class WalkieService extends Service {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<Long, Peer> peers = new HashMap<>();
-    private final LinkedBlockingQueue<byte[]> playQueue = new LinkedBlockingQueue<>(100);
+    private final LinkedBlockingQueue<byte[]> playQueue = new LinkedBlockingQueue<>(MAX_TALK_CHUNKS + 50);
+    /** The latest transmission heard, kept in memory only, for replay. */
+    private final List<byte[]> lastMessage = new ArrayList<>();
+    private long lastMessageFrom;
+    private long lastMessageUntil;
+    private String lastMessageName;
+    private volatile boolean replaying;
     private final long me = new SecureRandom().nextLong();
     private int seq;
 
@@ -152,6 +158,40 @@ public class WalkieService extends Service {
 
     float level() {
         return level;
+    }
+
+    boolean isReplaying() {
+        return replaying;
+    }
+
+    boolean canReplay() {
+        synchronized (lastMessage) {
+            return !lastMessage.isEmpty() && speaker == null && !talking;
+        }
+    }
+
+    /** Plays the latest transmission again. Anything live cuts it off. */
+    void replay() {
+        if (!running || !canReplay()) return;
+        synchronized (lastMessage) {
+            replaying = true;
+            speaker = lastMessageName;
+            speakerUntil = 0;
+            playQueue.clear();
+            for (byte[] chunk : lastMessage) playQueue.offer(chunk);
+            playQueue.offer(new byte[0]);
+        }
+        changed();
+    }
+
+    private void remember(Protocol.Packet p, long now) {
+        synchronized (lastMessage) {
+            if (p.sender != lastMessageFrom || now > lastMessageUntil) lastMessage.clear();
+            lastMessageFrom = p.sender;
+            lastMessageUntil = now + 800;
+            lastMessageName = p.name;
+            if (lastMessage.size() < MAX_TALK_CHUNKS) lastMessage.add(p.audio);
+        }
     }
 
     long talkingSeconds() {
@@ -294,6 +334,10 @@ public class WalkieService extends Service {
             peers.clear();
         }
         speaker = null;
+        replaying = false;
+        synchronized (lastMessage) {
+            lastMessage.clear();
+        }
         lastHeard = "";
         level = 0;
         setStatus("Not connected");
@@ -355,6 +399,11 @@ public class WalkieService extends Service {
         if (p == null || p.sender == me) return;
 
         long now = System.currentTimeMillis();
+        if (!Protocol.isFresh(p, now)) {
+            lastHeard = "Ignored an old message: check phone clocks";
+            changed();
+            return;
+        }
         boolean newPeer;
         synchronized (peers) {
             Peer peer = peers.get(p.sender);
@@ -373,6 +422,11 @@ public class WalkieService extends Service {
         if (newPeer && p.type != Protocol.BYE) new Thread(() -> send(Protocol.HERE, null, 0)).start();
 
         if (p.type == Protocol.AUDIO) {
+            if (replaying) { // live voice wins over a replay
+                replaying = false;
+                playQueue.clear();
+                speaker = null;
+            }
             // One voice at a time: whoever started first keeps the speaker.
             if (speaker != null && speakerId != p.sender && now < speakerUntil) return;
             speakerId = p.sender;
@@ -380,10 +434,8 @@ public class WalkieService extends Service {
             speaker = p.name;
             lastHeard = "Last heard: " + p.name + " at "
                     + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(now));
-            if (!talking) {
-                level = loudness(p.audio, p.audio.length);
-                playQueue.offer(p.audio);
-            }
+            remember(p, now); // also while we talk, so a missed message can be replayed
+            if (!talking) playQueue.offer(p.audio);
         } else if (p.type == Protocol.END && speakerId == p.sender && speaker != null) {
             speakerUntil = 0;
             playQueue.offer(new byte[0]);
@@ -415,11 +467,12 @@ public class WalkieService extends Service {
                         track.stop(); // plays out whatever is still buffered
                         playing = false;
                         speaker = null;
+                        replaying = false;
                         level = 0;
                         if (chunk != null) beep();
                         duck(false);
                         changed();
-                    } else if (speaker != null && System.currentTimeMillis() > speakerUntil) {
+                    } else if (speaker != null && !replaying && System.currentTimeMillis() > speakerUntil) {
                         speaker = null;
                         changed();
                     }
@@ -433,6 +486,8 @@ public class WalkieService extends Service {
                     track.play();
                     playing = true;
                 }
+                level = loudness(chunk, chunk.length);
+                changed();
                 track.write(pcm, 0, pcm.length);
             }
         } catch (InterruptedException ignored) {
@@ -484,6 +539,10 @@ public class WalkieService extends Service {
         talkStarted = SystemClock.elapsedRealtime();
         level = 0;
         playQueue.clear();
+        if (replaying) {
+            replaying = false;
+            speaker = null;
+        }
         // A quick second press waits for the previous recording to let go of the microphone.
         Thread previous = recorder;
         int turn = ++talkTurn;
@@ -548,7 +607,7 @@ public class WalkieService extends Service {
                 new Intent(this, WalkieService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, "listen")
                 .setSmallIcon(R.drawable.ic_radio)
-                .setColor(Theme.AMBER)
+                .setColor(Theme.ACCENT)
                 .setContentTitle("Squawk is on")
                 .setContentText("Listening to your channel")
                 .setContentIntent(open)
