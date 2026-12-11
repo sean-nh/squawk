@@ -11,6 +11,8 @@
 
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/no_backup"
+        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Squawk"
         android:theme="@style/Squawk">

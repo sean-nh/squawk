@@ -38,8 +38,8 @@ final class Protocol {
     final String topic;
 
     Protocol(String channel, String passphrase) throws GeneralSecurityException {
-        byte[] salt = ("walkie-v2:" + channel).getBytes(StandardCharsets.UTF_8);
-        PBEKeySpec spec = new PBEKeySpec(passphrase.toCharArray(), salt, 200_000, 256);
+        byte[] salt = ("walkie-v3:" + channel).getBytes(StandardCharsets.UTF_8);
+        PBEKeySpec spec = new PBEKeySpec(passphrase.toCharArray(), salt, 600_000, 256);
         byte[] raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
         key = new SecretKeySpec(raw, "AES");
 
@@ -93,7 +93,7 @@ final class Protocol {
             p.time = b.getLong();
             byte[] n = new byte[b.get() & 0xff];
             b.get(n);
-            p.name = new String(n, StandardCharsets.UTF_8);
+            p.name = Safety.cleanName(new String(n, StandardCharsets.UTF_8));
             p.audio = new byte[b.remaining()];
             b.get(p.audio);
             return p;

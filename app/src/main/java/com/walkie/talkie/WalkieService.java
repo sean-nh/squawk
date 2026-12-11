@@ -52,6 +52,10 @@ public class WalkieService extends Service {
     private static final int MAX_TALK_CHUNKS = 300; // 60 s
     private static final long HERE_EVERY_MS = 20_000;
     private static final long GONE_AFTER_MS = 50_000;
+    private static final int MAX_PEERS = 64;
+    private static final long HELLO_GAP_MS = 3_000;
+    private static final int MIN_CUSHION = 2; // chunks held before playing, against uneven networks
+    private static final int MAX_CUSHION = 5;
 
     interface Listener {
         void onChanged();
@@ -79,6 +83,9 @@ public class WalkieService extends Service {
     private long lastMessageUntil;
     private String lastMessageName;
     private volatile boolean replaying;
+    private volatile boolean muted;
+    private long lastHello;
+    private String notified = "";
     private final long me = new SecureRandom().nextLong();
     private int seq;
 
@@ -158,6 +165,26 @@ public class WalkieService extends Service {
 
     float level() {
         return level;
+    }
+
+    boolean isMuted() {
+        return muted;
+    }
+
+    /** While muted nothing plays on its own, but the latest message is still kept for replay. */
+    void setMuted(boolean on) {
+        muted = on;
+        if (on && !replaying) {
+            playQueue.clear();
+            playQueue.offer(new byte[0]);
+        }
+        changed();
+    }
+
+    private boolean inCall() {
+        int mode = getSystemService(AudioManager.class).getMode();
+        return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
+                || mode == AudioManager.MODE_RINGTONE;
     }
 
     boolean isReplaying() {
@@ -240,7 +267,7 @@ public class WalkieService extends Service {
     private void open(SharedPreferences prefs) {
         try {
             name = prefs.getString("name", "");
-            protocol = new Protocol(prefs.getString("channel", ""), prefs.getString("passphrase", ""));
+            protocol = new Protocol(prefs.getString("channel", ""), Vault.get(prefs, "passphrase"));
 
             String host = prefs.getString("host", "").trim()
                     .replaceFirst("^[a-zA-Z0-9+]+://", "")
@@ -273,7 +300,7 @@ public class WalkieService extends Service {
 
             MqttConnectOptions o = new MqttConnectOptions();
             o.setUserName(prefs.getString("user", ""));
-            o.setPassword(prefs.getString("password", "").toCharArray());
+            o.setPassword(Vault.get(prefs, "password").toCharArray());
             o.setAutomaticReconnect(true);
             o.setMaxReconnectDelay(15_000);
             o.setCleanSession(true);
@@ -332,10 +359,12 @@ public class WalkieService extends Service {
         if (player != null) player.interrupt();
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         synchronized (peers) {
-            peers.clear();
+            for (Peer peer : peers.values()) peer.gone = true;
         }
         speaker = null;
         replaying = false;
+        muted = false;
+        notified = "";
         synchronized (lastMessage) {
             lastMessage.clear();
         }
@@ -410,6 +439,10 @@ public class WalkieService extends Service {
             Peer peer = peers.get(p.sender);
             newPeer = peer == null;
             if (newPeer) {
+                if (peers.size() >= MAX_PEERS) {
+                    peers.values().removeIf(old -> old.gone || now - old.seen > GONE_AFTER_MS);
+                    if (peers.size() >= MAX_PEERS) return;
+                }
                 peer = new Peer();
                 peers.put(p.sender, peer);
             }
@@ -420,7 +453,10 @@ public class WalkieService extends Service {
             peer.gone = p.type == Protocol.BYE;
         }
         // Answer a newcomer so they see us without waiting for the next beacon.
-        if (newPeer && p.type != Protocol.BYE) new Thread(() -> send(Protocol.HERE, null, 0)).start();
+        if (newPeer && p.type != Protocol.BYE && now - lastHello >= HELLO_GAP_MS) {
+            lastHello = now;
+            new Thread(() -> send(Protocol.HERE, null, 0)).start();
+        }
 
         if (p.type == Protocol.AUDIO) {
             if (replaying) { // live voice wins over a replay
@@ -436,6 +472,7 @@ public class WalkieService extends Service {
             lastHeard = "Last heard: " + p.name + " at "
                     + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(now));
             remember(p, now); // also while we talk, so a missed message can be replayed
+            updateNotification("Last heard: " + p.name);
             if (!talking) playQueue.offer(p.audio);
         } else if (p.type == Protocol.END && speakerId == p.sender && speaker != null) {
             speakerUntil = 0;
@@ -460,8 +497,11 @@ public class WalkieService extends Service {
                 .build();
         if (Build.VERSION.SDK_INT >= 31) track.setStartThresholdInFrames(CHUNK);
         boolean playing = false;
+        int cushion = MIN_CUSHION;
+        boolean late = false;
         try {
             while (running) {
+                long asked = SystemClock.elapsedRealtime();
                 byte[] chunk = playQueue.poll(800, TimeUnit.MILLISECONDS);
                 if (chunk == null || chunk.length == 0) {
                     if (playing) {
@@ -470,26 +510,44 @@ public class WalkieService extends Service {
                         speaker = null;
                         replaying = false;
                         level = 0;
-                        if (chunk != null) beep();
+                        if (chunk != null && !muted) beep();
                         duck(false);
+                        // Hold more next time if this one stuttered, less if it was smooth.
+                        cushion = late ? Math.min(MAX_CUSHION, cushion + 1) : Math.max(MIN_CUSHION, cushion - 1);
+                        late = false;
                         changed();
-                    } else if (speaker != null && !replaying && System.currentTimeMillis() > speakerUntil) {
+                    } else if (speaker != null && (!replaying || chunk != null)
+                            && System.currentTimeMillis() > speakerUntil) {
                         speaker = null;
+                        replaying = false;
                         changed();
                     }
                     continue;
                 }
-                short[] pcm = new short[chunk.length];
-                for (int i = 0; i < chunk.length; i++) pcm[i] = Protocol.decode(chunk[i]);
-                if (!playing) {
-                    duck(true);
-                    Thread.sleep(200); // small cushion against network jitter
-                    track.play();
-                    playing = true;
+                if (!replaying && (muted || inCall())) continue; // kept for replay
+                if (playing) {
+                    late |= SystemClock.elapsedRealtime() - asked > 450;
+                    play(track, chunk);
+                    continue;
                 }
-                level = loudness(chunk, chunk.length);
-                changed();
-                track.write(pcm, 0, pcm.length);
+                duck(true);
+                List<byte[]> head = new ArrayList<>();
+                head.add(chunk);
+                boolean ended = false;
+                long deadline = SystemClock.elapsedRealtime() + cushion * 200L + 100;
+                while (head.size() < cushion) {
+                    byte[] next = playQueue.poll(deadline - SystemClock.elapsedRealtime(), TimeUnit.MILLISECONDS);
+                    if (next == null) break;
+                    if (next.length == 0) {
+                        ended = true;
+                        break;
+                    }
+                    head.add(next);
+                }
+                track.play();
+                playing = true;
+                for (byte[] part : head) play(track, part);
+                if (ended) playQueue.offer(new byte[0]);
             }
         } catch (InterruptedException ignored) {
             // Disconnecting.
@@ -498,6 +556,14 @@ public class WalkieService extends Service {
             track.release();
             playQueue.clear();
         }
+    }
+
+    private void play(AudioTrack track, byte[] chunk) {
+        short[] pcm = new short[chunk.length];
+        for (int i = 0; i < chunk.length; i++) pcm[i] = Protocol.decode(chunk[i]);
+        level = loudness(chunk, chunk.length);
+        changed();
+        track.write(pcm, 0, pcm.length);
     }
 
     /** Turns other audio, such as music, down while a voice is playing. */
@@ -536,6 +602,11 @@ public class WalkieService extends Service {
     /** Call only after the microphone permission has been granted. */
     void startTalking() {
         if (talking || !isConnected()) return;
+        if (inCall()) {
+            lastHeard = "You are on a phone call";
+            changed();
+            return;
+        }
         talking = true;
         talkStarted = SystemClock.elapsedRealtime();
         level = 0;
@@ -603,22 +674,34 @@ public class WalkieService extends Service {
 
     // ---- notification ----
 
-    private void showNotification() {
+    private Notification buildNotification(String text) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("listen", "Listening", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1,
                 new Intent(this, WalkieService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, "listen")
+        return new Notification.Builder(this, "listen")
                 .setSmallIcon(R.drawable.ic_radio)
                 .setColor(Theme.ACCENT)
                 .setContentTitle("Squawk is on")
-                .setContentText("Listening to your channel")
+                .setContentText(text)
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(null, "Disconnect", stop).build())
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .build();
+    }
+
+    private void updateNotification(String text) {
+        if (!running || text.equals(notified)) return;
+        notified = text;
+        getSystemService(NotificationManager.class).notify(1, buildNotification(text));
+    }
+
+    private void showNotification() {
+        Notification n = buildNotification("Listening to your channel");
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
         } else {

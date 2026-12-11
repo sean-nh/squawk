@@ -40,7 +40,14 @@ final class HeroView extends View {
     protected void onDraw(Canvas canvas) {
         float h = getHeight();
         float u = h / 100f; // the art is laid out on a 100-unit-high grid
-        float left = Math.max(0, (getWidth() - 290 * u) / 2);
+        // Centre what is really drawn: from the radio's left edge to the end of the title.
+        paint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+        paint.setLetterSpacing(0.12f);
+        paint.setTextSize(40 * u);
+        float art = (72 - 14 - 4.8f) * u + paint.measureText("SQUAWK"); // 4.8: trailing letter gap
+        float across = getWidth() / 0.92f; // width available once the canvas is scaled
+        float left = Math.max(0, (across - art) / 2 - 14 * u);
+        paint.setLetterSpacing(0);
         long age = SystemClock.uptimeMillis() - started;
         float phase = age < ANIMATE_MS ? (age % 1200) / 1200f : 1f;
 
@@ -85,7 +92,7 @@ final class HeroView extends View {
         paint.setLetterSpacing(0.12f);
         paint.setTextSize(40 * u);
         float width = paint.measureText("SQUAWK");
-        float room = getWidth() - left - 72 * u;
+        float room = across - left - 72 * u;
         if (width > room) paint.setTextSize(40 * u * room / width);
         canvas.drawText("SQUAWK", left + 72 * u, 62 * u, paint);
         paint.setLetterSpacing(0);

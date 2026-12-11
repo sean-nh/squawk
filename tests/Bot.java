@@ -10,6 +10,7 @@ import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
  *   Bot listen NAME PASSPHRASE SECONDS          prints what it hears
  *   Bot talk   NAME PASSPHRASE SECONDS [NOEND]  sends a tone
  *   Bot stale  NAME PASSPHRASE SECONDS          replays audio stamped ten minutes ago
+ *   Bot sybil  NAME PASSPHRASE SECONDS          pretends to be hundreds of different people
  *   Bot junk   NAME PASSPHRASE SECONDS          floods the app's channel with garbage
  */
 public class Bot {
@@ -61,6 +62,11 @@ public class Bot {
             if (args.length < 5) c.publish(p.topic, p.seal(Protocol.END, me, seq++, name, null, 0), 0, false);
             Thread.sleep(1000);
             c.publish(p.topic, p.seal(Protocol.BYE, me, seq++, name, null, 0), 0, false);
+        } else if (mode.equals("sybil")) {
+            for (int i = 0; i < seconds * 100; i++) {
+                c.publish(p.topic, p.seal(Protocol.HERE, me + 1000 + i, 0, name + i, null, 0), 0, false);
+                Thread.sleep(10);
+            }
         } else if (mode.equals("stale")) {
             for (int i = 0; i < seconds * 5; i++) {
                 c.publish(p.topic, p.seal(Protocol.AUDIO, me + 1, i, name, new byte[1600], 1600,

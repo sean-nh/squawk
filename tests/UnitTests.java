@@ -45,7 +45,21 @@ public class UnitTests {
         }
         check(junkRejected, "3000 random packets rejected without crashing");
         Protocol.Packet longName = b.open(a.seal(Protocol.HERE, 1, 1, "x".repeat(500), null, 0));
-        check(longName != null && longName.name.length() == 60, "overlong name trimmed");
+        check(longName != null && longName.name.length() == 20, "overlong name trimmed");
+        String disguised = "Sa\u202Em\u0000\n\u200B";
+        check(b.open(a.seal(Protocol.HERE, 1, 1, disguised, null, 0)).name.equals("Sam"),
+                "hidden and direction-flipping characters removed from names");
+        check(Safety.cleanName("\u202E\u200B").equals("?") && Safety.cleanName("Zoë 🎙").equals("Zoë 🎙"),
+                "empty names replaced, ordinary accents and emoji kept");
+        java.util.Set<String> made = new java.util.HashSet<>();
+        boolean shaped = true;
+        java.security.SecureRandom secure = new java.security.SecureRandom();
+        for (int i = 0; i < 1000; i++) {
+            String s = Safety.newPassphrase(secure);
+            shaped &= s.matches("([a-hj-km-np-z2-9]{4}-){4}[a-hj-km-np-z2-9]{4}") && s.length() >= Safety.MIN_PASSPHRASE;
+            made.add(s);
+        }
+        check(shaped && made.size() == 1000, "generated passphrases are well formed and never repeat");
 
         double signal = 0, noise = 0;
         for (int i = 0; i < 8000; i++) {

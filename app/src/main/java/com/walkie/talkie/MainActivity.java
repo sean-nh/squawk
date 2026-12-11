@@ -3,6 +3,7 @@ package com.walkie.talkie;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -21,7 +22,10 @@ import android.graphics.drawable.RippleDrawable;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -32,6 +36,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -41,6 +46,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,7 +57,7 @@ public class MainActivity extends Activity {
     private static final String[][] FIELDS = {
             {"name", "Your call sign", "e.g. Maverick", "YOU"},
             {"channel", "Channel name", "e.g. family", "CHANNEL"},
-            {"passphrase", "Channel passphrase", "8 or more characters", "CHANNEL"},
+            {"passphrase", "Channel passphrase", "12 or more characters", "CHANNEL"},
             {"host", "Relay address", "from your relay's overview page", "RELAY"},
             {"user", "Relay username", "", "RELAY"},
             {"password", "Relay password", "", "RELAY"},
@@ -75,6 +81,16 @@ public class MainActivity extends Activity {
     private ScopeView scope;
     private TalkButton talk;
     private Button replay;
+    private Button mute;
+    private Boolean shownMuted;
+    private final Handler ticker = new Handler(Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            refresh(); // notices things with no event of their own, such as the volume
+            ticker.postDelayed(this, 2000);
+        }
+    };
     private String shownRoster;
 
     private final ServiceConnection connection = new ServiceConnection() {
@@ -155,13 +171,27 @@ public class MainActivity extends Activity {
             e.setTypeface(Typeface.DEFAULT); // password fields default to a different font
             e.setId(1000 + inputs.size()); // a stable id lets Android keep typed text across rotation
             if (f[0].equals("name")) e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
-            e.setText(prefs.getString(f[0], ""));
+            e.setText(Vault.get(prefs, f[0]));
             inputs.put(f[0], e);
             card.addView(e, new LinearLayout.LayoutParams(-1, -2));
+            if (f[0].equals("passphrase")) {
+                Button make = button("Make a strong one", false);
+                make.setTextSize(13);
+                make.setOnClickListener(v -> {
+                    inputs.get("passphrase").setText(Safety.newPassphrase(new SecureRandom()));
+                    toast("New passphrase made. Send everyone a new invite after you connect.");
+                });
+                card.addView(make, spaced(8));
+            }
         }
 
         CheckBox reveal = check("Show passwords", false);
         reveal.setOnCheckedChangeListener((b, on) -> {
+            if (on) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
             for (String key : new String[]{"passphrase", "password"}) {
                 inputs.get(key).setInputType(inputType(key, on));
                 inputs.get(key).setTypeface(Typeface.DEFAULT);
@@ -173,6 +203,18 @@ public class MainActivity extends Activity {
         CheckBox volume = check("Volume-down button talks", prefs.getBoolean("volumeTalk", false));
         volume.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("volumeTalk", on).apply());
         options.addView(volume, spaced(4));
+        Button battery = button("Battery settings", false);
+        battery.setTextSize(13);
+        battery.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (ActivityNotFoundException e) {
+                toast("Open Settings > Apps > Squawk > Battery");
+            }
+        });
+        options.addView(battery, spaced(8));
+        options.addView(text("If messages stop arriving with the screen off, allow Squawk unrestricted battery use.",
+                12, Theme.MUTED));
         options.addView(text("Colour", 12, Theme.MUTED), spaced(8));
         LinearLayout skins = new LinearLayout(this);
         for (int i = 0; i < Theme.NAMES.length; i++) {
@@ -234,7 +276,12 @@ public class MainActivity extends Activity {
             return;
         }
         for (int i = 0; i < Invite.KEYS.length; i++) inputs.get(Invite.KEYS[i]).setText(values[i]);
-        toast("Invite loaded. Add your call sign and connect.");
+        if (Build.VERSION.SDK_INT >= 28) {
+            clipboard.clearPrimaryClip();
+        } else {
+            clipboard.setPrimaryClip(ClipData.newPlainText("", ""));
+        }
+        toast("Invite loaded and cleared from the clipboard. Add your call sign and connect.");
     }
 
     private void shareInvite() {
@@ -245,7 +292,7 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Share", (d, w) -> {
                     String[] values = new String[Invite.KEYS.length];
-                    for (int i = 0; i < values.length; i++) values[i] = prefs.getString(Invite.KEYS[i], "");
+                    for (int i = 0; i < values.length; i++) values[i] = Vault.get(prefs, Invite.KEYS[i]);
                     Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
                             .putExtra(Intent.EXTRA_TEXT, "Join me on Squawk. Copy this whole message, "
                                     + "open the app and tap Paste invite.\n\n" + Invite.encode(values));
@@ -314,14 +361,19 @@ public class MainActivity extends Activity {
         replay.setOnClickListener(b -> {
             if (service != null) service.replay();
         });
+        mute = tile("Mute", R.drawable.ic_sound, "Mute incoming voices");
+        mute.setOnClickListener(b -> {
+            if (service != null) service.setMuted(!service.isMuted());
+        });
         Button invite = tile("Invite", R.drawable.ic_invite, "Share invite");
+        invite.setFilterTouchesWhenObscured(true);
         invite.setOnClickListener(b -> shareInvite());
         Button leave = tile("Leave", R.drawable.ic_leave, "Disconnect");
         leave.setOnClickListener(b -> {
             if (service != null) service.disconnect();
             show(false);
         });
-        for (Button b : new Button[]{replay, invite, leave}) {
+        for (Button b : new Button[]{replay, mute, invite, leave}) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
             if (b != replay) p.setMarginStart(dp(8));
             bar.addView(b, p);
@@ -448,7 +500,15 @@ public class MainActivity extends Activity {
         status.setText(service.status());
         channel.setText(prefs.getString("channel", "").toUpperCase(Locale.getDefault()));
         String heard = service.lastHeard();
+        boolean muted = service.isMuted();
+        if (muted) {
+            heard = "Muted: tap Replay to catch up";
+        } else if (getSystemService(AudioManager.class).getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+            heard = "Media volume is off: turn it up";
+        }
         last.setText(heard.isEmpty() ? (connected ? "Standing by" : "") : heard);
+        last.setTextColor(muted || heard.startsWith("Media volume") ? Theme.RED : Theme.MUTED);
+        showMute(muted);
         List<String> online = service.online();
         count.setText(connected ? (online.size() + 1) + " ON" : "");
         count.setContentDescription((online.size() + 1) + " on this channel, counting you");
@@ -479,6 +539,18 @@ public class MainActivity extends Activity {
         }
         led.setTextColor(connected ? (live ? color : Theme.GREEN) : Theme.OFF);
         scope.show(color, service.level(), live);
+    }
+
+    private void showMute(boolean muted) {
+        if (shownMuted != null && shownMuted == muted) return;
+        shownMuted = muted;
+        Drawable icon = getDrawable(muted ? R.drawable.ic_mute : R.drawable.ic_sound).mutate();
+        icon.setTint(muted ? Theme.RED : Theme.ACCENT);
+        icon.setBounds(0, 0, dp(22), dp(22));
+        mute.setCompoundDrawables(null, icon, null, null);
+        mute.setText(muted ? "Muted" : "Mute");
+        mute.setTextColor(muted ? Theme.RED : Theme.ACCENT);
+        mute.setContentDescription(muted ? "Muted. Tap to hear voices again" : "Mute incoming voices");
     }
 
     /** One badge per person on the channel, rebuilt only when something changes. */
@@ -516,7 +588,7 @@ public class MainActivity extends Activity {
     private void saveFields() {
         SharedPreferences.Editor edit = prefs.edit();
         for (Map.Entry<String, EditText> e : inputs.entrySet()) {
-            edit.putString(e.getKey(), e.getValue().getText().toString());
+            Vault.put(edit, e.getKey(), e.getValue().getText().toString());
         }
         edit.apply();
     }
@@ -532,12 +604,12 @@ public class MainActivity extends Activity {
                 input.requestFocus();
                 return;
             }
-            if (f[0].equals("passphrase") && value.length() < 8) {
-                toast("The passphrase needs at least 8 characters");
+            if (f[0].equals("passphrase") && value.length() < Safety.MIN_PASSPHRASE) {
+                toast("The passphrase needs at least " + Safety.MIN_PASSPHRASE + " characters. Tap Make a strong one.");
                 input.requestFocus();
                 return;
             }
-            edit.putString(f[0], value);
+            Vault.put(edit, f[0], value);
         }
         edit.apply();
 
@@ -587,6 +659,18 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         bound = bindService(new Intent(this, WalkieService.class), connection, Context.BIND_AUTO_CREATE);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        ticker.postDelayed(tick, 2000);
+    }
+
+    @Override
+    protected void onPause() {
+        ticker.removeCallbacks(tick);
+        super.onPause();
     }
 
     @Override

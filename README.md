@@ -25,7 +25,8 @@ if you do not restart it.
 ## 2. Set up the first phone
 
 1. Send `Squawk.apk` to the phone, open it, and allow installing from that source.
-2. Enter a call sign, a channel name, a passphrase (longer is better) and the relay details.
+2. Enter a call sign, a channel name, a passphrase and the relay details. For the passphrase, tap
+   **Make a strong one** (it needs at least 12 characters).
 3. Tap **Connect** and allow the microphone and notifications.
 
 ## 3. Add everyone else
@@ -40,16 +41,28 @@ To lock someone out, change the relay password and the passphrase, then send new
 
 - Hold the round button to talk. Your theme colour means idle, red is you, green is someone else.
 - **Replay** plays the latest message again, including one that arrived while you were talking.
+- **Mute** silences incoming voices. **Replay** still plays the latest one.
 - Under **Options** on the setup screen: pick a colour (Amber, Ice or Violet), or let the
   volume-down button talk. The button works only while Squawk is open on screen.
-- Everyone needs version 3.0 or newer. **Leave** disconnects. It does not hear version 2.0.
+- Everyone needs version 4.0 or newer: it cannot hear older versions, or they it.
+- **Leave** disconnects. Nothing plays or records during a phone call.
 - Messages stamped more than 5 minutes off are ignored, so keep phones on automatic time.
 - Volume is the phone's media volume. Music is turned down while someone talks.
 - One person is heard at a time. A transmission stops after 60 seconds.
 - You only hear messages sent while you are connected.
 - A phone uses about 1 MB of data per minute while talking and 0.5 MB while listening.
   With two phones, 1 GB of relay traffic is roughly 10 hours of talking a month.
-- If messages stop arriving with the screen off, set the app's battery use to **Unrestricted**.
+- If messages stop arriving with the screen off, tap **Battery settings** on the setup screen and
+  let Squawk run unrestricted.
+
+## Security
+
+- Voice and call signs are encrypted on the phone (AES-256-GCM, key from the channel name and
+  passphrase). The relay cannot read them, and the connection to it uses TLS.
+- The passphrase and relay password are stored encrypted with a key held by the Android Keystore.
+- Everyone on a channel shares one key. Anyone holding it can listen, talk and use any call sign.
+- The invite is not encrypted. Send it only through an app you trust, and delete it afterwards.
+- The relay provider can still see IP addresses, and when and how much you talk.
 
 ## Code and tests
 
