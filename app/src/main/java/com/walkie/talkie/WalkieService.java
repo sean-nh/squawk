@@ -131,6 +131,10 @@ public class WalkieService extends Service {
     private volatile String speaker;
     private volatile String lastHeard = "";
     private volatile int heardCount; // valid packets from others since connecting
+    private volatile long joinedAt; // when we last joined the channel, 0 if not
+    private boolean warnedNoEcho;
+    private int sendFailures;
+    private volatile int echoCount; // our own messages that came back through the relay
     private int staleCount; // only touched on the relay's callback thread
     private volatile int unreadableCount; // packets on our channel that we could not open
     private long speakerId;
@@ -210,7 +214,8 @@ public class WalkieService extends Service {
 
     /** For finding out why two phones do not see each other. */
     String diagnostic() {
-        return "heard " + heardCount + (unreadableCount > 0 ? ", unreadable " + unreadableCount : "");
+        return "heard " + heardCount + ", echo " + echoCount
+                + (unreadableCount > 0 ? ", unreadable " + unreadableCount : "");
     }
 
     float level() {
@@ -335,6 +340,9 @@ public class WalkieService extends Service {
         player.start();
         code = "";
         heardCount = 0;
+        echoCount = 0;
+        joinedAt = 0;
+        warnedNoEcho = false;
         unreadableCount = 0;
         Diag.add("Connecting");
         setStatus("Connecting...");
@@ -428,6 +436,7 @@ public class WalkieService extends Service {
         try {
             c.subscribe(protocol.topic, 0);
             Diag.add("Joined the channel");
+            joinedAt = System.currentTimeMillis();
             if (client != c) return;
             if (lastHeard.startsWith("Connection lost")) lastHeard = "";
             setStatus("Connected");
@@ -507,13 +516,18 @@ public class WalkieService extends Service {
         try {
             byte[] packet = protocol.seal(type, me, nextSeq(), name, audio, length);
             c.publish(protocol.topic, packet, 0, false);
-        } catch (Exception ignored) {
-            // A dropped chunk is not worth interrupting a transmission for.
+        } catch (Exception e) {
+            // A dropped chunk is not worth interrupting a transmission for, but note why.
+            if (sendFailures++ % 20 == 0) Diag.add("Could not send: " + e.getClass().getSimpleName());
         }
     }
 
     private void beacon() {
         if (!running) return;
+        if (!warnedNoEcho && joinedAt > 0 && echoCount == 0 && System.currentTimeMillis() - joinedAt > 45_000) {
+            warnedNoEcho = true;
+            Diag.add("No echo of my own messages after 45 s: the relay may be blocking this channel");
+        }
         new Thread(() -> send(Protocol.HERE, null, 0)).start();
         changed();
         main.postDelayed(this::beacon, HERE_EVERY_MS);
@@ -529,7 +543,11 @@ public class WalkieService extends Service {
             if (++unreadableCount == 1 || unreadableCount % 20 == 0) Diag.add("Unreadable message #" + unreadableCount);
             return;
         }
-        if (p.sender == me) return;
+        if (p.sender == me) {
+            // The relay hands our own messages back when it is passing messages both ways.
+            if (++echoCount == 1) Diag.add("The relay passed my own message back");
+            return;
+        }
         if (++heardCount == 1) Diag.add("First message from another phone, type " + p.type);
 
         long now = System.currentTimeMillis();
