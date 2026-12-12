@@ -367,6 +367,16 @@ final class L {
         p("Stop it, or keep it on?", "¿Lo detienes o lo dejas activo?");
         p("Stop listening", "Dejar de escuchar");
         p("Keep it on", "Seguir activo");
+        p("Simple mode: just the big talk button", "Modo simple: solo el botón grande para hablar");
+        p("Ready. Tap the big button, talk, then tap again.", "Listo. Toca el botón grande, habla y vuelve a tocar.");
+        p("Ready. Hold the big button and talk.", "Listo. Mantén el botón grande y habla.");
+        p("Muted: tap Mute to hear again", "En silencio: toca Silencio para volver a oír");
+        p("More", "Más");
+        p("Invite a friend", "Invitar a un amigo");
+        p("Stop and leave", "Parar y salir");
+        p("Turn off Simple mode", "Quitar el modo simple");
+        p("Stop listening?", "¿Dejar de escuchar?");
+        p("You will not hear anyone until you open Squawk again.", "No oirás a nadie hasta que vuelvas a abrir Squawk.");
 
         // ---- privacy ----
         p("How Squawk treats your privacy", "Cómo trata Squawk tu privacidad");

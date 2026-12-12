@@ -137,6 +137,15 @@ public class MainActivity extends Activity {
         }
     };
 
+    private boolean autoTried;
+    private static boolean left; // the person chose Leave: do not reconnect by itself
+    private Boolean shownSimple;
+    private View reactionRow, extrasRow, inviteTile, leaveTile, moreTile;
+
+    private boolean simple() {
+        return prefs.getBoolean("simple", false);
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         prefs = getSharedPreferences("walkie", MODE_PRIVATE);
@@ -201,17 +210,27 @@ public class MainActivity extends Activity {
             LinearLayout box = column();
             box.setPadding(dp(22), dp(8), dp(22), 0);
             box.addView(who);
+            // On a phone that has never been set up, offer the easy version by default.
+            CheckBox easy = check("Simple mode: just the big talk button",
+                    who.getText().length() == 0 || simple());
+            box.addView(easy, spaced(8));
             new Dlg(this)
                     .setTitle("Join this channel?")
                     .setMessage("The link holds the family password. It will replace the one on this phone.")
                     .setView(box)
                     .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Join", (d, w) -> joinWith(key, who.getText().toString()))
+                    .setPositiveButton("Join", (d, w) -> {
+                        SharedPreferences.Editor e = prefs.edit().putBoolean("simple", easy.isChecked());
+                        if (easy.isChecked()) e.putBoolean("tapToTalk", true);
+                        e.apply();
+                        joinWith(key, who.getText().toString());
+                    })
                     .show();
         }
     }
 
     private void joinWith(String key, String name) {
+        left = false;
         ownPassword.setChecked(false); // one password: the relay login comes from it
         inputs.get("passphrase").setText(key);
         inputs.get("name").setText(name.trim());
@@ -361,7 +380,10 @@ public class MainActivity extends Activity {
         refreshSaved();
 
         Button go = button("CONNECT", true);
-        go.setOnClickListener(v -> connect());
+        go.setOnClickListener(v -> {
+            left = false;
+            connect();
+        });
         form.addView(go, spaced(18));
 
         LinearLayout options = card(form, "OPTIONS");
@@ -371,6 +393,13 @@ public class MainActivity extends Activity {
         CheckBox volume = check("Volume-down button talks", prefs.getBoolean("volumeTalk", false));
         volume.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("volumeTalk", on).apply());
         options.addView(volume, spaced(4));
+        CheckBox easy = check("Simple mode: just the big talk button", simple());
+        easy.setOnCheckedChangeListener((b, on) -> {
+            SharedPreferences.Editor e = prefs.edit().putBoolean("simple", on);
+            if (on) e.putBoolean("tapToTalk", true); // no holding: tap, talk, tap
+            e.apply();
+        });
+        options.addView(easy, spaced(4));
         CheckBox tap = check("Tap to start and stop talking", tapToTalk());
         tap.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("tapToTalk", on).apply());
         options.addView(tap, spaced(4));
@@ -776,6 +805,19 @@ public class MainActivity extends Activity {
         found.setOnClickListener(b -> pickPlace());
 
         LinearLayout reactions = buildReactions(compact ? 36 : 46);
+        reactionRow = reactions;
+        extrasRow = extras;
+        inviteTile = invite;
+        leaveTile = leave;
+        Button more = button("More", false);
+        more.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18 * fontScale());
+        more.setMinHeight(dp(64));
+        more.setVisibility(View.GONE);
+        more.setOnClickListener(b -> showMore());
+        moreTile = more;
+        LinearLayout.LayoutParams morePlace = new LinearLayout.LayoutParams(0, -1, 1);
+        morePlace.setMarginStart(dp(8));
+        bar.addView(more, morePlace);
         if (!sideways) {
             v.addView(panel, new LinearLayout.LayoutParams(-1, -2));
             v.addView(people, spaced(8));
@@ -1272,6 +1314,14 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         if (service == null) return;
+        applySimple();
+        if (!service.isRunning() && simple() && !autoTried && !left
+                && inputs.get("name").getText().length() > 0
+                && inputs.get("passphrase").getText().length() > 0) {
+            autoTried = true; // opening the app is enough: it connects by itself
+            connect();
+            return;
+        }
         show(service.isRunning());
         if (!service.isRunning()) return;
 
@@ -1282,11 +1332,14 @@ public class MainActivity extends Activity {
         String heard = service.lastHeard();
         boolean muted = service.isMuted();
         if (muted) {
-            heard = "Muted: tap Replay to catch up";
+            heard = simple() ? "Muted: tap Mute to hear again" : "Muted: tap Replay to catch up";
         } else if (getSystemService(AudioManager.class).getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
             heard = "Media volume is off: turn it up";
         }
-        last.setText(L.t(heard.isEmpty() ? (connected ? "Standing by (v" + appVersion() + ", " + service.diagnostic() + ")" : "") : heard));
+        String idle = simple() ? (tapToTalk() ? "Ready. Tap the big button, talk, then tap again."
+                : "Ready. Hold the big button and talk.")
+                : "Standing by (v" + appVersion() + ", " + service.diagnostic() + ")";
+        last.setText(L.t(heard.isEmpty() ? (connected ? idle : "") : heard));
         last.setTextColor(muted || heard.startsWith("Media volume") ? Theme.RED : Theme.MUTED);
         showMute(muted);
         List<String> online = service.online();
@@ -1335,6 +1388,54 @@ public class MainActivity extends Activity {
         }
         led.setTextColor(connected ? (live ? color : Theme.GREEN) : Theme.OFF);
         scope.show(color, service.level(), live);
+    }
+
+    /** Simple mode: the big button, who is on, Mute and a More menu. Nothing else. */
+    private void applySimple() {
+        boolean on = simple();
+        if (shownSimple != null && shownSimple == on) return;
+        shownSimple = on;
+        int rest = on ? View.GONE : View.VISIBLE;
+        reactionRow.setVisibility(rest);
+        extrasRow.setVisibility(rest);
+        replay.setVisibility(rest);
+        inviteTile.setVisibility(rest);
+        leaveTile.setVisibility(rest);
+        moreTile.setVisibility(on ? View.VISIBLE : View.GONE);
+        mute.setMinHeight(dp(on ? 64 : 60));
+        mute.setTextSize(TypedValue.COMPLEX_UNIT_DIP, (on ? 18 : 12) * fontScale());
+        last.setTextSize(TypedValue.COMPLEX_UNIT_DIP, (on ? 17 : 12) * fontScale());
+        last.setSingleLine(!on);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_DIP, (on ? 16 : 13) * fontScale());
+    }
+
+    private void showMore() {
+        String[] items = {"Replay last message", "Invite a friend", "Send a report",
+                "Stop and leave", "Turn off Simple mode"};
+        new Dlg(this)
+                .setTitle("More")
+                .setItems(items, (dialog, which) -> {
+                    if (which == 0 && service != null) service.replay(0);
+                    if (which == 1) shareInvite();
+                    if (which == 2) askReport();
+                    if (which == 3) askLeave();
+                    if (which == 4) prefs.edit().putBoolean("simple", false).apply();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void askLeave() {
+        new Dlg(this)
+                .setTitle("Stop listening?")
+                .setMessage("You will not hear anyone until you open Squawk again.")
+                .setPositiveButton("Stop and leave", (d, w) -> {
+                    left = true;
+                    if (service != null) service.disconnect();
+                    show(false);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void showMute(boolean muted) {
