@@ -949,6 +949,14 @@ public class MainActivity extends Activity {
         return super.onKeyUp(keyCode, event);
     }
 
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "";
+        }
+    }
+
     private void refresh() {
         if (service == null) return;
         show(service.isRunning());
@@ -964,7 +972,7 @@ public class MainActivity extends Activity {
         } else if (getSystemService(AudioManager.class).getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
             heard = "Media volume is off: turn it up";
         }
-        last.setText(heard.isEmpty() ? (connected ? "Standing by" : "") : heard);
+        last.setText(heard.isEmpty() ? (connected ? "Standing by (v" + appVersion() + ", " + service.diagnostic() + ")" : "") : heard);
         last.setTextColor(muted || heard.startsWith("Media volume") ? Theme.RED : Theme.MUTED);
         showMute(muted);
         List<String> online = service.online();

@@ -130,6 +130,8 @@ public class WalkieService extends Service {
     private volatile String status = "Not connected";
     private volatile String speaker;
     private volatile String lastHeard = "";
+    private volatile int heardCount; // valid packets from others since connecting
+    private volatile int unreadableCount; // packets on our channel that we could not open
     private long speakerId;
     private volatile long speakerUntil;
 
@@ -203,6 +205,11 @@ public class WalkieService extends Service {
 
     String lastHeard() {
         return lastHeard;
+    }
+
+    /** For finding out why two phones do not see each other. */
+    String diagnostic() {
+        return "heard " + heardCount + (unreadableCount > 0 ? ", unreadable " + unreadableCount : "");
     }
 
     float level() {
@@ -326,6 +333,8 @@ public class WalkieService extends Service {
         player = new Thread(this::playLoop, "walkie-play");
         player.start();
         code = "";
+        heardCount = 0;
+        unreadableCount = 0;
         setStatus("Connecting...");
 
         SharedPreferences p = getSharedPreferences("walkie", MODE_PRIVATE);
@@ -508,7 +517,12 @@ public class WalkieService extends Service {
         Protocol pr = protocol;
         if (pr == null) return;
         Protocol.Packet p = pr.open(data);
-        if (p == null || p.sender == me) return;
+        if (p == null) {
+            unreadableCount++;
+            return;
+        }
+        if (p.sender == me) return;
+        heardCount++;
 
         long now = System.currentTimeMillis();
         if (!Protocol.isFresh(p, now)) {
