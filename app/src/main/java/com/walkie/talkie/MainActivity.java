@@ -400,6 +400,9 @@ public class MainActivity extends Activity {
             e.apply();
         });
         options.addView(easy, spaced(4));
+        CheckBox auto = check("Connect by itself when I open Squawk", prefs.getBoolean("autoConnect", false));
+        auto.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("autoConnect", on).apply());
+        options.addView(auto, spaced(4));
         CheckBox tap = check("Tap to start and stop talking", tapToTalk());
         tap.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("tapToTalk", on).apply());
         options.addView(tap, spaced(4));
@@ -1315,7 +1318,7 @@ public class MainActivity extends Activity {
     private void refresh() {
         if (service == null) return;
         applySimple();
-        if (!service.isRunning() && simple() && !autoTried && !left
+        if (!service.isRunning() && prefs.getBoolean("autoConnect", false) && !autoTried && !left
                 && inputs.get("name").getText().length() > 0
                 && inputs.get("passphrase").getText().length() > 0) {
             autoTried = true; // opening the app is enough: it connects by itself

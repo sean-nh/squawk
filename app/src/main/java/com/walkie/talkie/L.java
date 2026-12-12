@@ -372,6 +372,7 @@ final class L {
         p("Ready. Hold the big button and talk.", "Listo. Mantén el botón grande y habla.");
         p("Muted: tap Mute to hear again", "En silencio: toca Silencio para volver a oír");
         p("More", "Más");
+        p("Connect by itself when I open Squawk", "Conectar solo al abrir Squawk");
         p("Invite a friend", "Invitar a un amigo");
         p("Stop and leave", "Parar y salir");
         p("Turn off Simple mode", "Quitar el modo simple");
