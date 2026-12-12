@@ -24,6 +24,40 @@ final class Invite {
                 .encodeToString(familyKey.getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * A join link for a changed password. It also carries the password the relay login still comes
+     * from, so the friend's phone can reach the relay. Without a change it is the plain link.
+     */
+    static String joinLink(String familyKey, String relayKey) {
+        if (relayKey == null || relayKey.equals(familyKey)) return joinLink(familyKey);
+        String both = "v2\n" + familyKey + "\n" + relayKey;
+        return JOIN_PAGE + "#k=" + Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(both.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** {family password, relay password or null} from the k value of a join link; null if unusable. */
+    static String[] fromLink(String k) {
+        if (k == null || k.length() > 400 || !k.matches("[A-Za-z0-9_-]+")) return null;
+        try {
+            String text = new String(Base64.getUrlDecoder().decode(k), StandardCharsets.UTF_8);
+            if (!text.startsWith("v2\n")) {
+                String key = keyFromLink(k);
+                return key == null ? null : new String[]{key, null};
+            }
+            String[] parts = text.split("\n", -1);
+            if (parts.length != 3) return null;
+            String key = Safety.familyKey(parts[1]);
+            String relay = Safety.familyKey(parts[2]);
+            if (key.length() < Safety.MIN_PASSPHRASE || key.length() > 200
+                    || relay.length() < Safety.MIN_PASSPHRASE || relay.length() > 200) {
+                return null;
+            }
+            return new String[]{key, relay.equals(key) ? null : relay};
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     /** The family password inside the k value of a join link, or null if it is not usable. */
     static String keyFromLink(String k) {
         if (k == null || k.length() > 400 || !k.matches("[A-Za-z0-9_-]+")) return null;

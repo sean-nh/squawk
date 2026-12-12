@@ -48,6 +48,26 @@ final class Safety {
         return typed.toLowerCase(Locale.ROOT).replaceAll("[\\s\\p{Pd}]", "");
     }
 
+    /** Stored next to a changed password: which password the relay login is still worked out from. */
+    static String relayPair(String familyKey, String relayKey) {
+        return familyKey + "\n" + relayKey;
+    }
+
+    /**
+     * The password the relay login is worked out from. Normally the family password itself. After
+     * "new password for everyone" the relay login stays what it was, so the pair says which
+     * password it came from, and the pair only counts while the family password is still the same.
+     */
+    static String relayBase(String pair, String familyKey) {
+        if (pair != null) {
+            int cut = pair.indexOf('\n');
+            if (cut > 0 && cut < pair.length() - 1 && pair.substring(0, cut).equals(familyKey)) {
+                return pair.substring(cut + 1);
+            }
+        }
+        return familyKey;
+    }
+
     /**
      * The relay login password, worked out from the family password. The relay is only ever given
      * this, which cannot be turned back into the password that encrypts the voices.

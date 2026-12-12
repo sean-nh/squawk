@@ -241,6 +241,24 @@ public class UnitTests {
         check(L.t("Leave").equals("Salir") && L.t("CONNECT").equals("CONECTAR"), "buttons in Spanish");
         check(L.t("Hear Maria again?").equals("¿Volver a escuchar a Maria?"), "name inside a question");
         check(L.t("Silence Zed?").equals("¿Silenciar a Zed?"), "silence question");
+        // New password for everyone: the relay login keeps coming from the old password.
+        String oldKey = "correcthorsebattery", newKey = "newkeynewkeynewkey";
+        check(Safety.relayBase(Safety.relayPair(newKey, oldKey), newKey).equals(oldKey), "relay base after a change");
+        check(Safety.relayBase(Safety.relayPair(newKey, oldKey), "otherotherother").equals("otherotherother"),
+                "a different typed password ignores the pairing");
+        check(Safety.relayBase("", newKey).equals(newKey) && Safety.relayBase(null, newKey).equals(newKey),
+                "no pairing means the password itself");
+        check(Safety.relayBase(newKey + "\n", newKey).equals(newKey), "an empty pairing is ignored");
+        String link = Invite.joinLink(newKey, oldKey);
+        String k = link.substring(link.indexOf("#k=") + 3);
+        String[] both = Invite.fromLink(k);
+        check(both != null && both[0].equals(newKey) && both[1].equals(oldKey), "changed-password link carries both");
+        String[] plain = Invite.fromLink(Invite.joinLink(oldKey).substring(Invite.JOIN_PAGE.length() + 3));
+        check(plain != null && plain[0].equals(oldKey) && plain[1] == null, "plain link still works");
+        check(Invite.joinLink(oldKey, oldKey).equals(Invite.joinLink(oldKey)), "no change gives the plain link");
+        check(Invite.fromLink("v2") == null && Invite.fromLink(null) == null && Invite.fromLink("!!") == null,
+                "bad links are refused");
+        check(!Safety.relayPassword(newKey).equals(Safety.relayPassword(oldKey)), "different passwords, different logins");
         check(L.t("Cannot see anyone?").equals("¿No ves a nadie?"), "help title in Spanish");
         check(L.t("Your code is").equals("Tu código es") && L.t("Last seen:").equals("Visto por última vez:"), "help lines in Spanish");
         check(L.t("Tap here if you cannot see them.").equals("Toca aquí si no los ves."), "tap-for-help hint in Spanish");

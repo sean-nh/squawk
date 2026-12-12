@@ -195,7 +195,9 @@ public class MainActivity extends Activity {
         Uri link = intent == null ? null : intent.getData();
         if (link == null || !"squawk".equals(link.getScheme()) || !"join".equals(link.getHost())) return;
         intent.setData(null); // used once, so rotating the phone does not ask again
-        String key = Invite.keyFromLink(link.getQueryParameter("k"));
+        String[] got = Invite.fromLink(link.getQueryParameter("k"));
+        String key = got == null ? null : got[0];
+        String relayKey = got == null ? null : got[1];
         if (key == null) {
             toast("That link is not a valid Squawk invite");
         } else if (service != null && service.isConnected()) {
@@ -224,14 +226,30 @@ public class MainActivity extends Activity {
                         SharedPreferences.Editor e = prefs.edit().putBoolean("simple", easy.isChecked());
                         if (easy.isChecked()) e.putBoolean("tapToTalk", true);
                         e.apply();
-                        joinWith(key, who.getText().toString());
+                        joinWith(key, who.getText().toString(), relayKey);
                     })
                     .show();
         }
     }
 
     private void joinWith(String key, String name) {
+        joinWith(key, name, null);
+    }
+
+    /** relayKey: the password the relay login comes from, when the link comes from a changed password. */
+    private void joinWith(String key, String name, String relayKey) {
         left = false;
+        key = Safety.familyKey(key);
+        // Keep a pairing we already have for this very password (a saved channel); otherwise start clean.
+        String base = relayKey != null ? Safety.familyKey(relayKey)
+                : Safety.relayBase(Vault.get(prefs, "relay"), key);
+        SharedPreferences.Editor pairing = prefs.edit();
+        if (base.equals(key)) {
+            pairing.remove("relay");
+        } else {
+            Vault.put(pairing, "relay", Safety.relayPair(key, base));
+        }
+        pairing.apply();
         ownPassword.setChecked(false); // one password: the relay login comes from it
         inputs.get("passphrase").setText(key);
         inputs.get("name").setText(name.trim());
@@ -665,9 +683,10 @@ public class MainActivity extends Activity {
                     .setMessage("Friends tap the link and are in, with nothing to type. The link holds the "
                             + "family password, so send it only to people you trust.")
                     .setNegativeButton("Cancel", null)
+                    .setNeutralButton("New password", (d, w) -> askNewPassword())
                     .setPositiveButton("Share", (d, w) -> share("Join me on Squawk! Tap this link, "
                             + "it helps you install the app and sets up the password for you:\n\n"
-                            + Invite.joinLink(family)))
+                            + Invite.joinLink(family, Safety.relayBase(Vault.get(prefs, "relay"), family))))
                     .show();
             return;
         }
@@ -687,7 +706,8 @@ public class MainActivity extends Activity {
                         try {
                             for (int i = 0; i < values.length; i++) {
                                 if (Invite.KEYS[i].equals("password")) {
-                                    values[i] = Safety.relayPassword(Vault.get(prefs, "passphrase"));
+                                    String typed = Safety.familyKey(Vault.get(prefs, "passphrase"));
+                                    values[i] = Safety.relayPassword(Safety.relayBase(Vault.get(prefs, "relay"), typed));
                                 } else if (Invite.KEYS[i].equals("passphrase")) {
                                     values[i] = Safety.familyKey(values[i]);
                                 }
@@ -1437,18 +1457,66 @@ public class MainActivity extends Activity {
     }
 
     private void showMore() {
-        String[] items = {"Replay last message", "Invite a friend", "Send a report",
-                "Stop and leave", "Turn off Simple mode"};
+        String[] items = {"Replay last message", "Invite a friend", "New password for everyone",
+                "Send a report", "Stop and leave", "Turn off Simple mode"};
         new Dlg(this)
                 .setTitle("More")
                 .setItems(items, (dialog, which) -> {
                     if (which == 0 && service != null) service.replay(0);
                     if (which == 1) shareInvite();
-                    if (which == 2) askReport();
-                    if (which == 3) askLeave();
-                    if (which == 4) prefs.edit().putBoolean("simple", false).apply();
+                    if (which == 2) askNewPassword();
+                    if (which == 3) askReport();
+                    if (which == 4) askLeave();
+                    if (which == 5) prefs.edit().putBoolean("simple", false).apply();
                 })
                 .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /**
+     * A new password for everyone: also how to remove someone. Only people who get the new link stay.
+     * The relay login keeps coming from the old password, so the relay still lets everyone in.
+     */
+    private void askNewPassword() {
+        if (service == null || !service.isConnected()) {
+            toast("Connect first, then make a new password");
+            return;
+        }
+        if (Vault.ownRelayPassword(prefs)) {
+            toast("With a separate relay password, type a new passphrase on the setup screen and tell everyone");
+            return;
+        }
+        new Dlg(this)
+                .setTitle("New password for everyone?")
+                .setMessage("This makes a new password and a new link. Only people who tap the new link stay "
+                        + "with you. Anyone you do not send it to is left out. Everyone needs the newest "
+                        + "Squawk (v" + appVersion() + ").")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Make new password", (d, w) -> makeNewPassword())
+                .show();
+    }
+
+    private void makeNewPassword() {
+        String old = Safety.familyKey(Vault.get(prefs, "passphrase"));
+        String base = Safety.relayBase(Vault.get(prefs, "relay"), old);
+        String fresh = Safety.familyKey(Safety.newPassphrase(new SecureRandom()));
+        SharedPreferences.Editor edit = prefs.edit();
+        Vault.put(edit, "passphrase", fresh);
+        Vault.put(edit, "relay", Safety.relayPair(fresh, base));
+        edit.apply();
+        inputs.get("passphrase").setText(fresh);
+        if (service != null) service.disconnect();
+        ticker.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            left = false;
+            connect(); // back on the air with the new password
+        }, 1500);
+        new Dlg(this)
+                .setTitle("New password ready")
+                .setMessage("You are on the new password now. Send the new link to the people you want to keep. "
+                        + "You can send it again later with Invite.")
+                .setNegativeButton("Not now", null)
+                .setPositiveButton("Share link", (d, w) -> shareInvite()) // the same sharing as Invite, now with the new password
                 .show();
     }
 

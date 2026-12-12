@@ -373,7 +373,8 @@ public class WalkieService extends Service {
             boolean own = Vault.ownRelayPassword(prefs);
             String passphrase = Vault.get(prefs, "passphrase");
             if (!own) passphrase = Safety.familyKey(passphrase);
-            String relayPassword = own ? Vault.get(prefs, "password") : Safety.relayPassword(passphrase);
+            String relayPassword = own ? Vault.get(prefs, "password")
+                    : Safety.relayPassword(Safety.relayBase(Vault.get(prefs, "relay"), passphrase));
             protocol = new Protocol(prefs.getString("channel", ""), passphrase);
             code = protocol.code;
             changed();
