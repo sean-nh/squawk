@@ -67,6 +67,14 @@ public class Bot {
             if (args.length < 5) c.publish(p.topic, p.seal(Protocol.END, me, seq++, name, null, 0), 0, false);
             Thread.sleep(1000);
             c.publish(p.topic, p.seal(Protocol.BYE, me, seq++, name, null, 0), 0, false);
+        } else if (mode.equals("react")) {
+            // Sends the party reaction, waits, then sends it again.
+            byte[] party = Fun.reactionBytes(3);
+            for (int i = 0; i < 2; i++) {
+                Thread.sleep(seconds * 500L);
+                c.publish(p.topic, p.seal(Protocol.REACT, me, seq++, name, party, party.length), 0, false);
+            }
+            Thread.sleep(seconds * 500L);
         } else if (mode.equals("place")) {
             byte[] at = Protocol.packPlace(41.878113, -87.629799, 8f);
             c.publish(p.topic, p.seal(Protocol.PLACE, me, seq++, name, at, at.length), 0, false);

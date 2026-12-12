@@ -21,6 +21,7 @@ final class Protocol {
     static final byte END = 3;
     static final byte BYE = 4;
     static final byte PLACE = 5;
+    static final byte REACT = 6; // a quick emoji reaction; older versions treat it as a sign of life
 
     private static final int NONCE = 12;
     private static final int MAX_PACKET = 8192;

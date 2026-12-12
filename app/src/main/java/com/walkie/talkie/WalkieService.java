@@ -436,6 +436,34 @@ public class WalkieService extends Service {
         }
     }
 
+    // ---- reactions ----
+
+    private volatile String pop = "";
+    private volatile long popUntil;
+    private volatile long lastPop;
+
+    /** The emoji to splash on screen right now, with who sent it on a second line; empty if none. */
+    String pop() {
+        return System.currentTimeMillis() < popUntil ? pop : "";
+    }
+
+    private void showPop(String who, String emoji) {
+        long now = System.currentTimeMillis();
+        pop = emoji + "\n" + who;
+        popUntil = now + 2500;
+        lastPop = now;
+        main.postDelayed(this::changed, 2600); // so the screen clears it
+    }
+
+    /** Sends one of Fun.REACTIONS to everyone and shows it here too. */
+    void sendReaction(int index) {
+        if (!isConnected() || talking || index < 0 || index >= Fun.REACTIONS.length) return;
+        byte[] bytes = Fun.reactionBytes(index);
+        new Thread(() -> send(Protocol.REACT, bytes, bytes.length)).start();
+        showPop("You", Fun.REACTIONS[index]);
+        changed();
+    }
+
     private boolean hasInternet() {
         try {
             ConnectivityManager cm = getSystemService(ConnectivityManager.class);
@@ -491,6 +519,8 @@ public class WalkieService extends Service {
         }
         soundOn = false;
         lastHeard = "";
+        pop = "";
+        popUntil = 0;
         level = 0;
         code = "";
         setStatus("Not connected");
@@ -598,6 +628,12 @@ public class WalkieService extends Service {
         }
 
         if ((p.type == Protocol.AUDIO || p.type == Protocol.PLACE) && isSilenced(p.name)) {
+            changed();
+            return;
+        }
+        if (p.type == Protocol.REACT) {
+            String emoji = Fun.reaction(p.audio);
+            if (emoji != null && !isSilenced(p.name) && now - lastPop > 300) showPop(p.name, emoji);
             changed();
             return;
         }

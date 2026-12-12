@@ -108,6 +108,12 @@ public class MainActivity extends Activity {
     private Button found;
     private CancellationSignal looking;
     private Boolean shownMuted;
+    private Friends friends;
+    private TextView popView;
+    private String shownPop = "";
+    private final List<TextView> reactButtons = new ArrayList<>();
+    private LinearLayout savedBox;
+    private static final String[] REACTION_NAMES = {"laughing", "thumbs up", "heart", "party", "wave", "fire", "poop"};
     private final Handler ticker = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
         @Override
@@ -134,6 +140,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         prefs = getSharedPreferences("walkie", MODE_PRIVATE);
+        friends = Friends.decode(prefs.getString("friends", ""));
         int skin = prefs.getInt("skin", 0);
         Theme.use(skin);
         if (skin == 1) setTheme(R.style.Squawk_Ice);
@@ -216,6 +223,99 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---- saved channels ----
+
+    private List<Saved.Entry> loadSaved() {
+        return Saved.decode(Vault.get(prefs, "saved"));
+    }
+
+    private void storeSaved(List<Saved.Entry> list) {
+        SharedPreferences.Editor edit = prefs.edit();
+        Vault.put(edit, "saved", Saved.encode(list));
+        edit.apply();
+        refreshSaved();
+    }
+
+    /** Rebuilds the list of saved channels: tap one to join, press and hold to delete it. */
+    private void refreshSaved() {
+        savedBox.removeAllViews();
+        List<Saved.Entry> list = loadSaved();
+        if (list.isEmpty()) {
+            savedBox.addView(text("Save the channels you use, then join any of them with one tap.",
+                    12, Theme.MUTED), spaced(0));
+        }
+        for (Saved.Entry e : list) {
+            Button b = button(e.label, false);
+            b.setTextSize(14);
+            b.setOnClickListener(v -> joinSaved(e));
+            b.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(this)
+                        .setTitle("Delete \"" + e.label + "\"?")
+                        .setMessage("It is only removed from this phone.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete", (d, w) -> storeSaved(Saved.without(loadSaved(), e)))
+                        .show();
+                return true;
+            });
+            savedBox.addView(b, spaced(8));
+        }
+        Button save = button("Save this channel", false);
+        save.setTextSize(13);
+        save.setOnClickListener(v -> askToSave());
+        savedBox.addView(save, spaced(8));
+        if (!list.isEmpty()) {
+            savedBox.addView(text("Press and hold a channel to delete it.", 12, Theme.MUTED), spaced(6));
+        }
+    }
+
+    private void askToSave() {
+        String key = Safety.familyKey(inputs.get("passphrase").getText().toString());
+        if (ownPassword.isChecked()) {
+            toast("Saved channels need the one-password setup");
+            return;
+        }
+        if (key.length() < Safety.MIN_PASSPHRASE) {
+            toast("Type the password first, then save");
+            return;
+        }
+        String channelName = inputs.get("channel").getText().toString().trim();
+        if (channelName.isEmpty()) channelName = "family";
+        final String chosen = channelName;
+        EditText label = new EditText(this);
+        label.setSingleLine(true);
+        label.setHint("A name, e.g. Family");
+        label.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Saved.MAX_LABEL)});
+        label.setText(chosen);
+        label.selectAll();
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        box.addView(label);
+        new AlertDialog.Builder(this)
+                .setTitle("Save this channel")
+                .setMessage("The password is kept encrypted on this phone.")
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (d, w) -> {
+                    List<Saved.Entry> list = Saved.with(loadSaved(), label.getText().toString(), chosen, key);
+                    if (list == null) {
+                        toast("Could not save: give it a name. You can keep up to " + Saved.MAX + ".");
+                    } else {
+                        storeSaved(list);
+                        toast("Saved");
+                    }
+                })
+                .show();
+    }
+
+    private void joinSaved(Saved.Entry e) {
+        if (service != null && service.isConnected()) {
+            toast("Tap Leave first");
+            return;
+        }
+        inputs.get("channel").setText(e.channel);
+        joinWith(e.key, inputs.get("name").getText().toString());
+    }
+
     // ---- setup screen ----
 
     private View buildSetup() {
@@ -255,6 +355,9 @@ public class MainActivity extends Activity {
         Button single = button("Switch to one password", false);
         single.setTextSize(13);
         secret.addView(single, spaced(8));
+
+        savedBox = card(form, "SAVED CHANNELS");
+        refreshSaved();
 
         Button go = button("CONNECT", true);
         go.setOnClickListener(v -> connect());
@@ -332,6 +435,20 @@ public class MainActivity extends Activity {
         privacy.setTextSize(13);
         privacy.setOnClickListener(v -> showPrivacy());
         options.addView(privacy, spaced(8));
+        Button forget = button("Forget the people I have met", false);
+        forget.setTextSize(13);
+        forget.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Forget everyone?")
+                .setMessage("Removes the list of people and their pictures from this phone. They come back as you meet them again.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Forget", (d, w) -> {
+                    friends = new Friends();
+                    saveFriends();
+                    shownRoster = null;
+                    toast("Forgotten");
+                })
+                .show());
+        options.addView(forget, spaced(8));
         Button report = button("Send a report", false);
         report.setTextSize(13);
         report.setOnClickListener(v -> askReport());
@@ -647,6 +764,7 @@ public class MainActivity extends Activity {
         found.setVisibility(View.GONE);
         found.setOnClickListener(b -> pickPlace());
 
+        LinearLayout reactions = buildReactions(compact ? 36 : 46);
         if (!sideways) {
             v.addView(panel, new LinearLayout.LayoutParams(-1, -2));
             v.addView(people, spaced(8));
@@ -654,9 +772,13 @@ public class MainActivity extends Activity {
             v.addView(talk, new LinearLayout.LayoutParams(-1, 0, 1));
             LinearLayout.LayoutParams above = new LinearLayout.LayoutParams(-1, -2);
             above.bottomMargin = dp(8);
+            LinearLayout.LayoutParams reactSpace = new LinearLayout.LayoutParams(-1, -2);
+            reactSpace.topMargin = dp(6);
+            reactSpace.bottomMargin = dp(8);
+            v.addView(reactions, reactSpace);
             v.addView(extras, above);
             v.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-            return v;
+            return withPop(v);
         }
         // Sideways the left column scrolls if it must, so no control is ever cut off.
         LinearLayout info = column();
@@ -665,6 +787,7 @@ public class MainActivity extends Activity {
         info.addView(found, spaced(6));
         info.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         info.addView(bar, spaced(8));
+        info.addView(reactions, spaced(8));
         info.addView(extras, spaced(8)); // last: if anything has to scroll, it is this
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -672,7 +795,64 @@ public class MainActivity extends Activity {
         v.setOrientation(LinearLayout.HORIZONTAL);
         v.addView(scroll, new LinearLayout.LayoutParams(0, -1, 1));
         v.addView(talk, new LinearLayout.LayoutParams(0, -1, 1));
-        return v;
+        return withPop(v);
+    }
+
+    /** A row of emoji that anyone on the channel sees pop up for a moment. */
+    private LinearLayout buildReactions(int heightDp) {
+        LinearLayout row = new LinearLayout(this);
+        reactButtons.clear();
+        for (int i = 0; i < Fun.REACTIONS.length; i++) {
+            final int which = i;
+            TextView r = new TextView(this);
+            r.setText(Fun.REACTIONS[i]);
+            r.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
+            r.setGravity(Gravity.CENTER);
+            r.setBackground(box(Theme.PANEL, Theme.EDGE, 14));
+            r.setContentDescription("Send reaction: " + REACTION_NAMES[i]);
+            r.setOnClickListener(b -> {
+                if (service != null) service.sendReaction(which);
+            });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(heightDp), 1);
+            if (i > 0) p.setMarginStart(dp(6));
+            row.addView(r, p);
+            reactButtons.add(r);
+        }
+        return row;
+    }
+
+    /** Lays the big reaction emoji over the radio screen. */
+    private View withPop(View radioScreen) {
+        popView = new TextView(this);
+        popView.setGravity(Gravity.CENTER);
+        popView.setTextColor(Theme.TEXT);
+        popView.setShadowLayer(dp(8), 0, 0, 0xFF000000);
+        popView.setBackground(box(0xD0101410, 0x00000000, 32)); // so the name stays readable over the button
+        popView.setPadding(dp(26), dp(10), dp(26), dp(14));
+        popView.setVisibility(View.GONE);
+        popView.setClickable(false);
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        frame.addView(radioScreen, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        frame.addView(popView, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        return frame;
+    }
+
+    private void showPop(String pop) {
+        if (popView == null) return;
+        if (pop.isEmpty()) {
+            popView.setVisibility(View.GONE);
+            shownPop = "";
+            return;
+        }
+        if (!pop.equals(shownPop)) {
+            shownPop = pop;
+            int cut = pop.indexOf('\n');
+            android.text.SpannableString s = new android.text.SpannableString(pop);
+            s.setSpan(new android.text.style.AbsoluteSizeSpan(90, true), 0, cut, 0);
+            s.setSpan(new android.text.style.AbsoluteSizeSpan(18, true), cut, pop.length(), 0);
+            popView.setText(s);
+        }
+        popView.setVisibility(View.VISIBLE);
     }
 
     // ---- location ----
@@ -933,7 +1113,9 @@ public class MainActivity extends Activity {
                         + "same password can read them.\n\nThe relay that passes messages on can see your internet "
                         + "address and when you talk, not what you say or where you are.\n\nYour location is sent "
                         + "only when you tap Send location and confirm.\n\nNothing is recorded to storage. The last "
-                        + "few messages stay in memory until you leave.\n\nA report is sent only when you tap Send a "
+                        + "few messages stay in memory until you leave.\n\nThe call signs you meet, the pictures you "
+                        + "give them and the channels you save are kept on this phone only. Options > Forget the "
+                        + "people I have met clears the list.\n\nA report is sent only when you tap Send a "
                         + "report and pick where it goes.\n\nAnyone with the password can listen, talk "
                         + "and use any name. Share it only with people you trust.")
                 .setPositiveButton("OK", null)
@@ -1105,6 +1287,11 @@ public class MainActivity extends Activity {
         boolean canSend = connected && !service.isTalking();
         sounds.setEnabled(canSend);
         sounds.setAlpha(canSend ? 1f : 0.4f);
+        for (TextView r : reactButtons) {
+            r.setEnabled(canSend);
+            r.setAlpha(canSend ? 1f : 0.4f);
+        }
+        showPop(service.pop());
         whereAmI.setEnabled(connected && looking == null);
         whereAmI.setAlpha(connected && looking == null ? 1f : 0.4f);
         whereAmI.setText(looking == null ? "Send location" : "Finding you...");
@@ -1160,9 +1347,16 @@ public class MainActivity extends Activity {
     /** One badge per person on the channel, rebuilt only when something changes. */
     private void showRoster(List<String> online, String speaker) {
         String match = service.isConnected() ? service.code() : "";
+        long now = System.currentTimeMillis();
+        boolean met = false;
+        for (String name : online) met |= friends.seen(name, now);
+        if (met) saveFriends();
+        List<Friends.Friend> away = friends.away(new java.util.HashSet<>(online), prefs.getString("name", ""), 6);
         StringBuilder muffled = new StringBuilder();
-        for (String name : online) muffled.append(service.isSilenced(name) ? 'x' : '.');
-        String key = online + "|" + speaker + "|" + match + "|" + muffled;
+        for (String name : online) muffled.append(service.isSilenced(name) ? 'x' : '.').append(friends.emoji(name));
+        StringBuilder gone = new StringBuilder();
+        for (Friends.Friend f : away) gone.append(f.name).append(f.emoji).append(f.seen / 60_000).append(',');
+        String key = online + "|" + speaker + "|" + match + "|" + muffled + "|" + gone + "|" + now / 60_000;
         if (key.equals(shownRoster)) return;
         shownRoster = key;
         roster.removeAllViews();
@@ -1171,25 +1365,110 @@ public class MainActivity extends Activity {
                     : "No one else is on yet.\nTheir code must be " + match + " too.", 13, Theme.MUTED);
             alone.setPadding(dp(4), dp(8), dp(4), dp(8));
             roster.addView(alone);
-            return;
         }
         for (String name : online) {
             boolean quiet = service.isSilenced(name);
-            View badge = chip(name, BADGES[Math.floorMod(name.hashCode(), BADGES.length)], name.equals(speaker));
+            View badge = chip(name, name, BADGES[Math.floorMod(name.hashCode(), BADGES.length)],
+                    name.equals(speaker), friends.emoji(name));
             badge.setAlpha(quiet ? 0.4f : 1f);
             badge.setContentDescription(quiet ? name + ", silenced" : name);
-            badge.setOnClickListener(v -> askToSilence(name));
+            badge.setOnClickListener(v -> personMenu(name, true));
+            roster.addView(badge);
+        }
+        // Friends who are not on right now, dimmed, with when they were last here.
+        for (Friends.Friend f : away) {
+            View badge = chip(f.name, f.name + " · " + Friends.ago(now - f.seen),
+                    BADGES[Math.floorMod(f.name.hashCode(), BADGES.length)], false, f.emoji);
+            badge.setAlpha(0.5f);
+            badge.setContentDescription(f.name + ", not on now");
+            badge.setOnClickListener(v -> personMenu(f.name, false));
             roster.addView(badge);
         }
     }
 
-    private View chip(String name, int color, boolean talking) {
-        TextView t = fixed(name, 14, talking ? 0xFF08130C : Theme.TEXT);
+    private void saveFriends() {
+        prefs.edit().putString("friends", friends.encode()).apply();
+    }
+
+    /** What to do with someone: give them a picture, silence them, or forget them. */
+    private void personMenu(String name, boolean online) {
+        List<String> items = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        items.add("Pick a picture");
+        actions.add(() -> pickPicture(name));
+        if (online) {
+            boolean quiet = service != null && service.isSilenced(name);
+            items.add(quiet ? "Hear them again" : "Silence on this phone");
+            actions.add(() -> askToSilence(name));
+        }
+        if (friends.knows(name)) {
+            items.add("Forget this person");
+            actions.add(() -> {
+                friends.forget(name);
+                saveFriends();
+                shownRoster = null;
+                refresh();
+            });
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(name)
+                .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** A grid of emoji to pick from. The choice is kept on this phone, next to the person's name. */
+    private void pickPicture(String name) {
+        LinearLayout grid = column();
+        grid.setPadding(dp(12), dp(8), dp(12), 0);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Picture for " + name).setView(grid)
+                .setNegativeButton("Cancel", null);
+        final AlertDialog[] dialog = new AlertDialog[1];
+        LinearLayout row = null;
+        for (int i = 0; i < Fun.AVATARS.length; i++) {
+            if (i % 6 == 0) {
+                row = new LinearLayout(this);
+                grid.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            }
+            String emoji = Fun.AVATARS[i];
+            TextView t = new TextView(this);
+            t.setText(emoji);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 28);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(8), 0, dp(8));
+            t.setContentDescription("Picture " + (i + 1));
+            t.setOnClickListener(v -> {
+                friends.setEmoji(name, emoji);
+                saveFriends();
+                shownRoster = null;
+                refresh();
+                dialog[0].dismiss();
+            });
+            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        if (friends.knows(name) && !friends.emoji(name).isEmpty()) {
+            b.setNeutralButton("Remove picture", (d, w) -> {
+                friends.setEmoji(name, "");
+                saveFriends();
+                shownRoster = null;
+                refresh();
+            });
+        }
+        dialog[0] = b.show();
+    }
+
+    private View chip(String name, String label, int color, boolean talking, String emoji) {
+        boolean pictured = !emoji.isEmpty();
+        TextView t = fixed(pictured ? emoji + "  " + label : label, 14, talking ? 0xFF08130C : Theme.TEXT);
         t.setBackground(box(talking ? Theme.GREEN : Theme.PANEL, talking ? Theme.GREEN : Theme.EDGE, 22));
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setCompoundDrawables(new Avatar(name, talking ? Theme.TEXT : color, dp(24)), null, null, null);
+        if (pictured) {
+            t.setPadding(dp(12), dp(5), dp(14), dp(5));
+        } else {
+            t.setCompoundDrawables(new Avatar(name, talking ? Theme.TEXT : color, dp(24)), null, null, null);
+            t.setPadding(dp(5), dp(5), dp(14), dp(5));
+        }
         t.setCompoundDrawablePadding(dp(8));
-        t.setPadding(dp(5), dp(5), dp(14), dp(5));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
         p.setMarginEnd(dp(8));
         t.setLayoutParams(p);

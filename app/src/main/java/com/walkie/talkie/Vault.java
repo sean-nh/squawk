@@ -23,7 +23,7 @@ final class Vault {
     private static final String PREFIX = "enc1:";
 
     static boolean isSecret(String key) {
-        return key.equals("passphrase") || key.equals("password");
+        return key.equals("passphrase") || key.equals("password") || key.equals("saved");
     }
 
     /** True for a setup with its own relay password; false when one family password does both jobs. */

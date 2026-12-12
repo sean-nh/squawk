@@ -174,6 +174,62 @@ public class UnitTests {
         }
         check(truncatedRejected, "cut-off invite rejected");
 
+        // ---- reactions, friends, saved channels ----
+        for (int i = 0; i < Fun.REACTIONS.length; i++) {
+            check(Fun.REACTIONS[i].equals(Fun.reaction(Fun.reactionBytes(i))), "reaction " + i + " round trip");
+        }
+        check(Fun.reaction("hello".getBytes("UTF-8")) == null, "text is not a reaction");
+        check(Fun.reaction(new byte[0]) == null && Fun.reaction(null) == null, "empty is not a reaction");
+        check(Fun.reaction(new byte[100]) == null, "oversize is not a reaction");
+        check(Fun.reaction((Fun.REACTIONS[0] + Fun.REACTIONS[1]).getBytes("UTF-8")) == null, "two emoji are not one");
+        Protocol rp = new Protocol("family", "correct horse battery");
+        byte[] react = rp.seal(Protocol.REACT, 7L, 1, "Maria", Fun.reactionBytes(2), Fun.reactionBytes(2).length);
+        Protocol.Packet got = rp.open(react);
+        check(got != null && got.type == Protocol.REACT && Fun.REACTIONS[2].equals(Fun.reaction(got.audio))
+                && got.name.equals("Maria"), "reaction packet survives encryption");
+
+        Friends f = new Friends();
+        check(f.seen("Maria", 1_000_000L), "new friend remembered");
+        check(!f.seen("Maria", 1_000_500L), "same minute is not a change");
+        f.setEmoji("Maria", Fun.AVATARS[2]);
+        f.seen("Bob", 2_000_000L);
+        Friends back = Friends.decode(f.encode());
+        check(back.knows("Maria") && back.knows("Bob") && back.emoji("Maria").equals(Fun.AVATARS[2]),
+                "friends survive saving");
+        check(Friends.decode("junk\nmore junk\n\t\t\nA\tnot-an-emoji\t5\nB\t\tx\n").emoji("A").isEmpty(),
+                "bad emoji ignored");
+        check(!Friends.decode("B\t\tnotanumber\n").knows("B"), "bad time ignored");
+        java.util.Set<String> onNow = new java.util.HashSet<>(java.util.Arrays.asList("Bob"));
+        java.util.List<Friends.Friend> away = f.away(onNow, "Sean", 5);
+        check(away.size() == 1 && away.get(0).name.equals("Maria"), "away lists those not online");
+        check(f.away(new java.util.HashSet<>(), "Maria", 5).size() == 1, "own name is never listed");
+        for (int i = 0; i < 80; i++) f.seen("P" + i, 3_000_000L + i * 100_000L);
+        check(Friends.decode(f.encode()).away(new java.util.HashSet<>(), "", 100).size() <= Friends.MAX,
+                "friend list is capped");
+        f.forget("Maria");
+        check(!f.knows("Maria"), "forgotten");
+        check(Friends.ago(30_000).equals("just now") && Friends.ago(5 * 60_000).equals("5 min ago")
+                && Friends.ago(3 * 3_600_000L).equals("3 h ago") && Friends.ago(50 * 3_600_000L).equals("2 d ago"),
+                "ago wording");
+
+        java.util.List<Saved.Entry> sv = new java.util.ArrayList<>();
+        sv = Saved.with(sv, "Family", "family", "correcthorsebattery");
+        check(sv != null && sv.size() == 1, "channel saved");
+        sv = Saved.with(sv, "Fam renamed", "family", "correcthorsebattery");
+        check(sv.size() == 1 && sv.get(0).label.equals("Fam renamed"), "same channel is renamed, not duplicated");
+        check(Saved.with(sv, "Short", "x", "tooshort") == null, "short password not saved");
+        check(Saved.with(sv, "  ", "x", "correcthorsebattery") == null, "empty name not saved");
+        java.util.List<Saved.Entry> full = sv;
+        for (int i = 0; i < 20 && full != null; i++) full = Saved.with(full, "C" + i, "ch" + i, "password-number-" + i);
+        check(full == null, "saved list is capped");
+        java.util.List<Saved.Entry> again = Saved.decode(Saved.encode(sv));
+        check(again.size() == 1 && again.get(0).channel.equals("family")
+                && again.get(0).key.equals("correcthorsebattery"), "saved channels survive saving");
+        check(Saved.decode("a\tb\tshort\n").isEmpty(), "bad saved line ignored");
+        check(Saved.without(sv, sv.get(0)).isEmpty(), "saved channel deleted");
+        check(Saved.without(Saved.decode(Saved.encode(sv)), sv.get(0)).isEmpty(),
+                "saved channel deleted even when read back from storage");
+
         System.out.println(failed == 0 ? "ALL UNIT TESTS PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }
