@@ -179,20 +179,32 @@ public class MainActivity extends Activity {
         } else if (service != null && service.isConnected()) {
             toast("Tap Leave first, then tap the link again");
         } else {
+            // One prompt: who are you, and join. The name is kept for next time.
+            EditText who = new EditText(this);
+            who.setHint("Your name, e.g. Maverick");
+            who.setSingleLine(true);
+            who.setInputType(inputType("name", false));
+            who.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
+            who.setText(inputs.get("name").getText());
+            LinearLayout box = column();
+            box.setPadding(dp(22), dp(8), dp(22), 0);
+            box.addView(who);
             new AlertDialog.Builder(this)
                     .setTitle("Join this channel?")
                     .setMessage("The link holds the family password. It will replace the one on this phone.")
+                    .setView(box)
                     .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Join", (d, w) -> joinWith(key))
+                    .setPositiveButton("Join", (d, w) -> joinWith(key, who.getText().toString()))
                     .show();
         }
     }
 
-    private void joinWith(String key) {
+    private void joinWith(String key, String name) {
         ownPassword.setChecked(false); // one password: the relay login comes from it
         inputs.get("passphrase").setText(key);
+        inputs.get("name").setText(name.trim());
         show(false);
-        if (inputs.get("name").getText().toString().trim().isEmpty()) {
+        if (name.trim().isEmpty()) {
             inputs.get("name").requestFocus();
             toast("Type your name, then tap Connect");
         } else {
