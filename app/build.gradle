@@ -11,8 +11,8 @@ android {
         applicationId 'com.walkie.talkie'
         minSdk 26
         targetSdk 36
-        versionCode 22
-        versionName '6.3'
+        versionCode 23
+        versionName '6.4'
     }
 
     // The release key lives outside the project: %USERPROFILE%\.squawk-signing

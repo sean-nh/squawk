@@ -141,6 +141,7 @@ public class MainActivity extends Activity {
     private static boolean left; // the person chose Leave: do not reconnect by itself
     private Boolean shownSimple;
     private View reactionRow, extrasRow, inviteTile, leaveTile, moreTile;
+    private TextView callout;
 
     private boolean simple() {
         return prefs.getBoolean("simple", false);
@@ -815,6 +816,13 @@ public class MainActivity extends Activity {
         extrasRow = extras;
         inviteTile = invite;
         leaveTile = leave;
+        callout = new TextView(this);
+        callout.setGravity(Gravity.CENTER);
+        callout.setTextColor(Theme.GREEN);
+        callout.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        callout.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 26 * Math.min(1.6f, getResources().getConfiguration().fontScale));
+        callout.setPadding(0, dp(6), 0, dp(6));
+        callout.setVisibility(View.GONE);
         Button more = button("More", false);
         more.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18 * fontScale());
         more.setMinHeight(dp(64));
@@ -828,6 +836,7 @@ public class MainActivity extends Activity {
             v.addView(panel, new LinearLayout.LayoutParams(-1, -2));
             v.addView(people, spaced(8));
             v.addView(found, spaced(6));
+            v.addView(callout, new LinearLayout.LayoutParams(-1, -2));
             v.addView(talk, new LinearLayout.LayoutParams(-1, 0, 1));
             LinearLayout.LayoutParams above = new LinearLayout.LayoutParams(-1, -2);
             above.bottomMargin = dp(8);
@@ -844,6 +853,7 @@ public class MainActivity extends Activity {
         info.addView(panel, new LinearLayout.LayoutParams(-1, -2));
         info.addView(people, spaced(8));
         info.addView(found, spaced(6));
+        info.addView(callout, new LinearLayout.LayoutParams(-1, -2));
         info.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         info.addView(bar, spaced(8));
         info.addView(reactions, spaced(8));
@@ -1367,6 +1377,12 @@ public class MainActivity extends Activity {
             r.setAlpha(canSend ? 1f : 0.4f);
         }
         showPop(service.pop());
+        String talker = service.speaker();
+        boolean bigName = simple() && talker != null && !service.isTalking();
+        callout.setVisibility(bigName ? View.VISIBLE : View.GONE);
+        if (bigName) {
+            callout.setText(service.isReplaying() ? L.t("Replay") + ": " + talker : talker + " " + L.t("is talking"));
+        }
         whereAmI.setEnabled(connected && looking == null);
         whereAmI.setAlpha(connected && looking == null ? 1f : 0.4f);
         whereAmI.setText(L.t(looking == null ? "Send location" : "Finding you..."));
