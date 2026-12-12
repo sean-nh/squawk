@@ -129,6 +129,17 @@ public class UnitTests {
                 && Protocol.readPlace(new byte[19]) == null && Protocol.readPlace(null) == null,
                 "impossible or damaged locations are refused");
 
+        String joinKey = Safety.familyKey("Maple Tiger-Orbit lunar 42!");
+        String joined = Invite.joinLink(joinKey);
+        String kValue = joined.substring(joined.indexOf("#k=") + 3);
+        check(joined.startsWith(Invite.JOIN_PAGE + "#k=") && kValue.matches("[A-Za-z0-9_-]+")
+                && !joined.contains(joinKey) && joinKey.equals(Invite.keyFromLink(kValue)),
+                "a join link carries the family password and reads back");
+        check(Invite.keyFromLink(null) == null && Invite.keyFromLink("") == null
+                && Invite.keyFromLink("c2hvcnQ") == null && Invite.keyFromLink("a b") == null
+                && Invite.keyFromLink("!!!!") == null && Invite.keyFromLink("A".repeat(500)) == null,
+                "damaged or too-short join links are refused");
+
         double signal = 0, noise = 0;
         for (int i = 0; i < 8000; i++) {
             short s = (short) (12000 * Math.sin(2 * Math.PI * 440 * i / 8000.0));

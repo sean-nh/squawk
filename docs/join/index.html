@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Join on Squawk</title>
+<style>
+  body{margin:0;background:#101213;color:#eee;font:18px/1.5 system-ui,sans-serif;display:flex;justify-content:center}
+  main{max-width:30em;padding:28px 22px}
+  h1{color:#ffb300;font:700 34px monospace;letter-spacing:.08em;margin:.2em 0}
+  a.big{display:block;text-align:center;background:#ffb300;color:#101213;font-weight:700;text-decoration:none;
+        padding:18px;border-radius:14px;margin:22px 0 10px}
+  a.small{color:#ffb300}
+  p{color:#bbb} .fine{font-size:14px;color:#888}
+</style>
+</head>
+<body>
+<main>
+  <h1>SQUAWK</h1>
+  <p>You are invited to a walkie-talkie channel.</p>
+  <a class="big" id="open" href="#">Open Squawk and join</a>
+  <p>Don't have the app yet? The button takes you to the download. Install it, then come back to this
+     page and tap the button again.</p>
+  <p><a class="small" href="https://github.com/sean-nh/squawk/releases/latest/download/Squawk.apk">Download Squawk for Android</a></p>
+  <p class="fine">The password for the channel is inside this link's address after the # sign. Browsers do not
+     send that part to any website, and this page does not store or send it anywhere.</p>
+  <p class="fine" id="bad" hidden>This link looks incomplete. Ask your friend to send it again.</p>
+</main>
+<script>
+  var k = (location.hash.match(/^#k=([A-Za-z0-9_-]{8,400})$/) || [])[1];
+  var open = document.getElementById('open');
+  if (!k) {
+    open.hidden = true;
+    document.getElementById('bad').hidden = false;
+  } else {
+    var apk = 'https://github.com/sean-nh/squawk/releases/latest/download/Squawk.apk';
+    open.href = 'intent://join?k=' + k + '#Intent;scheme=squawk;package=com.walkie.talkie;' +
+                'S.browser_fallback_url=' + encodeURIComponent(apk) + ';end';
+  }
+</script>
+</body>
+</html>

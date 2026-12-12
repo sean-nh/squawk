@@ -55,6 +55,7 @@ To lock someone out, pick a new family password, update the relay login, and tel
   message; long-press it to pick one of the last five.
 - **Options** can make Talk a tap-on, tap-off button, boosts quiet voices (on by default) and has
   **Get the latest version**.
+- **Invite** gives a tap-to-join link. A friend taps it, Squawk asks Join this channel, and the family password is filled in; they only type their name once. The page behind the link is docs/join/index.html, served by GitHub Pages, and the password stays after the #, which is never sent to a server.
 - **Funny sounds** sends one to everyone: air horn, sad trombone, a duck, and a whole fart collection (squeaky, machine-gun, whoopee cushion, trumpet and more). They
   are made by the app itself. Switch the button or just the rude ones off under **Options**.
 - The phone vibrates as someone starts talking. Turn that off under **Options**. Silent and

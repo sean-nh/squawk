@@ -158,6 +158,46 @@ public class MainActivity extends Activity {
         root.addView(radio, new LinearLayout.LayoutParams(-1, -1));
         setContentView(root);
         show(false);
+        if (state == null) handleJoin(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleJoin(intent);
+    }
+
+    /** A squawk://join?k=... link, from the join page: offer to use the password inside it. */
+    private void handleJoin(Intent intent) {
+        Uri link = intent == null ? null : intent.getData();
+        if (link == null || !"squawk".equals(link.getScheme()) || !"join".equals(link.getHost())) return;
+        intent.setData(null); // used once, so rotating the phone does not ask again
+        String key = Invite.keyFromLink(link.getQueryParameter("k"));
+        if (key == null) {
+            toast("That link is not a valid Squawk invite");
+        } else if (service != null && service.isConnected()) {
+            toast("Tap Leave first, then tap the link again");
+        } else {
+            new AlertDialog.Builder(this)
+                    .setTitle("Join this channel?")
+                    .setMessage("The link holds the family password. It will replace the one on this phone.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Join", (d, w) -> joinWith(key))
+                    .show();
+        }
+    }
+
+    private void joinWith(String key) {
+        ownPassword.setChecked(false); // one password: the relay login comes from it
+        inputs.get("passphrase").setText(key);
+        show(false);
+        if (inputs.get("name").getText().toString().trim().isEmpty()) {
+            inputs.get("name").requestFocus();
+            toast("Type your name, then tap Connect");
+        } else {
+            connect();
+        }
     }
 
     // ---- setup screen ----
@@ -434,9 +474,21 @@ public class MainActivity extends Activity {
         for (String[] f : FIELDS) {
             if (!f[3].isEmpty()) standard &= prefs.getString(f[0], "").equalsIgnoreCase(f[3]);
         }
-        if (!own && standard) { // friends need no secrets in writing: just the app and the password
-            share("Join me on Squawk.\n1. Install it: " + APP_LINK
-                    + "\n2. Enter your name and our family password. I will tell you the password separately.");
+        String family = Safety.familyKey(Vault.get(prefs, "passphrase"));
+        if (!own && standard && family.length() >= Safety.MIN_PASSPHRASE) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Share join link?")
+                    .setMessage("Friends tap the link and are in, with nothing to type. The link holds the "
+                            + "family password, so send it only to people you trust.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Share", (d, w) -> share("Join me on Squawk! Tap this link, "
+                            + "it helps you install the app and sets up the password for you:\n\n"
+                            + Invite.joinLink(family)))
+                    .show();
+            return;
+        }
+        if (!own && standard) { // no password yet: just the app
+            share("Join me on Squawk.\n1. Install it: " + APP_LINK + "\n2. Enter your name and our family password.");
             return;
         }
         new AlertDialog.Builder(this)

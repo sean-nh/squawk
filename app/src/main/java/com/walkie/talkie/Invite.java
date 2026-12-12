@@ -15,6 +15,27 @@ final class Invite {
 
     private static final Pattern TOKEN = Pattern.compile("SQK1\\.([A-Za-z0-9_-]+)");
 
+    /** The page friends tap. The password sits after the #, which web servers never receive. */
+    static final String JOIN_PAGE = "https://sean-nh.github.io/squawk/join/";
+
+    /** A tap-to-join link for the family password. */
+    static String joinLink(String familyKey) {
+        return JOIN_PAGE + "#k=" + Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(familyKey.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The family password inside the k value of a join link, or null if it is not usable. */
+    static String keyFromLink(String k) {
+        if (k == null || k.length() > 400 || !k.matches("[A-Za-z0-9_-]+")) return null;
+        try {
+            String key = new String(Base64.getUrlDecoder().decode(k), StandardCharsets.UTF_8);
+            int length = Safety.familyKey(key).length();
+            return length >= Safety.MIN_PASSPHRASE && length <= 200 ? Safety.familyKey(key) : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     static String encode(String[] values) {
         StringBuilder joined = new StringBuilder();
         for (String v : values) joined.append(v.replace("\n", "")).append('\n');
