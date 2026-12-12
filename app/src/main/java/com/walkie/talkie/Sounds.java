@@ -10,10 +10,12 @@ final class Sounds {
     static final int RATE = 8000;
     static final String[] NAMES = {
             "Air horn", "Sad trombone", "Ba-dum-tss", "Boing", "Laser", "Crickets", "Siren", "Ta-da!",
-            "Fart", "Long wet fart", "Burp", "Bleeped rant",
+            "Slide whistle", "Rubber duck", "Dial-up modem",
+            "Fart", "Long wet fart", "Burp", "Bleeped rant", "Squeaky fart", "Machine-gun farts",
+            "Whoopee cushion", "Trumpet fart", "Sneaky silent one", "Raspberry", "Monster burp", "Toilet flush",
     };
     /** Sounds from this index on are the rude ones, which can be switched off. */
-    static final int FIRST_RUDE = 8;
+    static final int FIRST_RUDE = 11;
 
     static short[] make(int which) {
         Random r = new Random(which * 31 + 7); // the same sound every time
@@ -26,10 +28,21 @@ final class Sounds {
             case 5: return finish(crickets());
             case 6: return finish(siren());
             case 7: return finish(fanfare());
-            case 8: return finish(fart(r, 1.1, 95, 62, false));
-            case 9: return finish(fart(r, 2.8, 120, 48, true));
-            case 10: return finish(burp(r));
-            default: return finish(rant(r));
+            case 8: return finish(slideWhistle());
+            case 9: return finish(duck());
+            case 10: return finish(modem(r));
+            case 11: return finish(fart(r, 1.1, 95, 62, false, 260, 180));
+            case 12: return finish(fart(r, 2.8, 120, 48, true, 260, 180));
+            case 13: return finish(burp(r, 1.2, 105, 45));
+            case 14: return finish(rant(r));
+            case 15: return finish(fart(r, 0.55, 300, 210, false, 900, 700));
+            case 16: return finish(machineGun(r));
+            case 17: return finish(whoopee());
+            case 18: return finish(trumpetFart(r));
+            case 19: return finish(sneaky(r));
+            case 20: return finish(fart(r, 1.3, 60, 42, true, 600, 450));
+            case 21: return finish(burp(r, 2.6, 80, 30));
+            default: return finish(flush(r));
         }
     }
 
@@ -172,7 +185,8 @@ final class Sounds {
     }
 
     /** Short slaps of air whose pitch drifts about; the wet kind also splutters. */
-    private static double[] fart(Random r, double seconds, double from, double to, boolean wet) {
+    private static double[] fart(Random r, double seconds, double from, double to, boolean wet,
+                                 double bodyFrom, double bodyTo) {
         double[] out = silence(seconds);
         double phase = 0, drift = 0, gate = 1;
         for (int i = 0; i < out.length; i++) {
@@ -187,18 +201,18 @@ final class Sounds {
             double swell = Math.min(1, t * 20) * Math.min(1, (1 - t) * 4);
             out[i] = (slap + air * Math.max(0, slap + 0.3)) * gate * swell;
         }
-        double[] body = resonate(out, 260, 180, 0.88);
+        double[] body = resonate(out, bodyFrom, bodyTo, 0.88);
         for (int i = 0; i < out.length; i++) out[i] = body[i] * 2 + out[i] * 0.35;
         return out;
     }
 
-    private static double[] burp(Random r) {
-        double[] out = silence(1.2);
+    private static double[] burp(Random r, double seconds, double from, double to) {
+        double[] out = silence(seconds);
         double phase = 0, drift = 0;
         for (int i = 0; i < out.length; i++) {
             double t = i / (double) out.length;
             if (i % 120 == 0) drift = (r.nextDouble() - 0.5) * 30;
-            phase += (105 - 45 * t + drift) / RATE;
+            phase += (from + (to - from) * t + drift) / RATE;
             double rough = 0.55 + 0.45 * Math.sin(2 * Math.PI * 27 * i / RATE);
             double swell = Math.min(1, t * 8) * Math.min(1, (1 - t) * 3);
             out[i] = (saw(phase) + (r.nextDouble() - 0.5) * 0.4) * rough * swell;
@@ -207,6 +221,95 @@ final class Sounds {
         double[] high = resonate(out, 1100, 800, 0.9);
         for (int i = 0; i < out.length; i++) out[i] = low[i] + high[i] * 0.5;
         return out;
+    }
+
+    private static double[] slideWhistle() {
+        double[] out = silence(1.6);
+        tone(out, 0.0, 0.6, 500, 1800, 0.8, false, 0.02);
+        tone(out, 0.7, 0.8, 1800, 400, 0.8, false, 0.02);
+        return out;
+    }
+
+    private static double[] duck() {
+        double[] out = silence(1.0);
+        for (double at : new double[]{0.0, 0.42}) {
+            double[] q = silence(0.3);
+            tone(q, 0, 0.3, 360, 270, 1, true, 0.03);
+            double[] mouth = resonate(q, 1100, 750, 0.9);
+            int start = (int) (at * RATE);
+            for (int i = 0; i < mouth.length && start + i < out.length; i++) out[start + i] += mouth[i] * 1.5;
+        }
+        return out;
+    }
+
+    /** The screech of an old modem connecting. */
+    private static double[] modem(Random r) {
+        double[] out = silence(2.6);
+        double[] pitches = {1200, 2100, 980, 1650, 1850, 2250};
+        for (double at = 0.1; at < 2.2; at += 0.09) {
+            double f = pitches[r.nextInt(pitches.length)];
+            tone(out, at, 0.09, f, f, 0.6, false, 0);
+        }
+        tone(out, 2.2, 0.35, 1300, 2200, 0.5, false, 0.05);
+        hiss(out, r, 0.1, 2.4, 0.15);
+        return out;
+    }
+
+    /** Lots of small, angry bursts in a row. */
+    private static double[] machineGun(Random r) {
+        double[] out = silence(2.4);
+        double at = 0.02;
+        for (int i = 0; i < 9; i++) {
+            double[] one = fart(r, 0.14 + r.nextDouble() * 0.1, 140 + r.nextInt(80), 80, false, 260, 200);
+            int start = (int) (at * RATE);
+            for (int k = 0; k < one.length && start + k < out.length; k++) out[start + k] += one[k];
+            at += one.length / (double) RATE + 0.1 + r.nextDouble() * 0.08;
+        }
+        return out;
+    }
+
+    /** The cushion: a rising squeal that ends in a flutter. */
+    private static double[] whoopee() {
+        double[] out = silence(1.2);
+        tone(out, 0.0, 0.55, 110, 320, 1, true, 0.12);
+        tone(out, 0.55, 0.45, 320, 140, 1, true, 0.25);
+        return resonate(out, 800, 500, 0.9);
+    }
+
+    /** A low fart played through a brass mouthpiece. */
+    private static double[] trumpetFart(Random r) {
+        double[] out = silence(1.5);
+        tone(out, 0.0, 1.4, 105, 82, 1, true, 0.05);
+        double[] brass = resonate(out, 950, 700, 0.94);
+        double[] rude = fart(r, 1.5, 90, 60, true, 260, 180);
+        for (int i = 0; i < out.length; i++) out[i] = brass[i] * 1.2 + rude[i] * 0.5;
+        return out;
+    }
+
+    /** Almost nothing but air, with a small sheepish flutter at the end. */
+    private static double[] sneaky(Random r) {
+        double[] out = silence(2.2);
+        double soft = 0;
+        for (int i = 0; i < out.length; i++) {
+            double t = i / (double) out.length;
+            soft = soft * 0.75 + (r.nextDouble() - 0.5) * 0.25;
+            double flutter = t > 0.7 ? 0.5 + 0.5 * Math.sin(2 * Math.PI * 38 * i / RATE) : 1;
+            out[i] = soft * flutter * Math.min(1, t * 6) * Math.min(1, (1 - t) * 5);
+        }
+        return resonate(out, 1500, 900, 0.7);
+    }
+
+    private static double[] flush(Random r) {
+        double[] out = silence(3.2);
+        for (int i = 0; i < out.length; i++) {
+            double t = i / (double) out.length;
+            double swell = Math.min(1, t * 8) * Math.exp(-1.3 * t);
+            out[i] = (r.nextDouble() - 0.5) * swell;
+        }
+        double[] water = resonate(out, 1300, 700, 0.85);
+        tone(water, 2.1, 0.5, 300, 160, 0.5, false, 0.12);
+        tone(water, 2.55, 0.4, 220, 120, 0.4, false, 0.12);
+        return water;
     }
 
     /** Grumbling nonsense with the worst words bleeped out, so nothing is actually said. */
