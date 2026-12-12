@@ -241,6 +241,27 @@ public class UnitTests {
         check(L.t("Leave").equals("Salir") && L.t("CONNECT").equals("CONECTAR"), "buttons in Spanish");
         check(L.t("Hear Maria again?").equals("¿Volver a escuchar a Maria?"), "name inside a question");
         check(L.t("Silence Zed?").equals("¿Silenciar a Zed?"), "silence question");
+        // Nicknames, streaks and pictures.
+        Friends nicks = new Friends();
+        nicks.setNick("Pipi parao", "Grandpa");
+        check(nicks.shown("Pipi parao").equals("Grandpa") && nicks.shown("Stranger").equals("Stranger"), "nickname shown, others unchanged");
+        Friends reloaded = Friends.decode(nicks.encode());
+        check(reloaded.shown("Pipi parao").equals("Grandpa") && reloaded.nick("Pipi parao").equals("Grandpa"), "nickname survives saving");
+        nicks.setNick("Pipi parao", "   ");
+        check(nicks.shown("Pipi parao").equals("Pipi parao"), "empty nickname goes back to the name");
+        Friends oldFile = Friends.decode("Zed\t\t1000\n");
+        check(oldFile.knows("Zed") && oldFile.nick("Zed").isEmpty(), "friends saved by an older version still load");
+        nicks.setNick("Zed", "a\tb\nc");
+        check(!nicks.nick("Zed").contains("\t") && !nicks.nick("Zed").contains("\n")
+                && Friends.decode(nicks.encode()).knows("Zed"), "tabs and newlines cannot break the saved list");
+        check(Streak.next(0, 0, 100)[1] == 1, "first day starts a streak");
+        check(Streak.next(100, 1, 101)[1] == 2 && Streak.next(100, 4, 101)[0] == 101, "next day adds one");
+        check(Streak.next(100, 3, 100)[1] == 3, "same day changes nothing");
+        check(Streak.next(100, 5, 103)[1] == 1, "a missed day starts again");
+        check(Streak.next(100, 5, 99)[1] == 1, "a clock gone back starts again, never crashes");
+        check(Streak.day(0, 0) == 0 && Streak.day(86_400_000L, 0) == 1 && Streak.day(86_399_999L, 3_600_000L) == 1,
+                "day number follows the time zone");
+        check(Fun.AVATARS.length == 24 && Fun.isAvatar(Fun.AVATARS[23]), "24 pictures");
         // New password for everyone: the relay login keeps coming from the old password.
         String oldKey = "correcthorsebattery", newKey = "newkeynewkeynewkey";
         check(Safety.relayBase(Safety.relayPair(newKey, oldKey), newKey).equals(oldKey), "relay base after a change");

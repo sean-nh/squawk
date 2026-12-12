@@ -17,6 +17,7 @@ final class Friends {
     static final class Friend {
         final String name;
         String emoji = "";
+        String nick = ""; // what the owner calls them; only on this phone
         long seen;
         long saved; // when this was last written to storage
 
@@ -32,9 +33,10 @@ final class Friends {
         if (blob == null) return f;
         for (String line : blob.split("\n")) {
             String[] part = line.split("\t", -1);
-            if (part.length != 3 || part[0].isEmpty()) continue;
+            if ((part.length != 3 && part.length != 4) || part[0].isEmpty()) continue; // 3 columns: saved by an older version
             Friend one = new Friend(part[0]);
             one.emoji = Fun.isAvatar(part[1]) ? part[1] : "";
+            if (part.length == 4) one.nick = clean(part[3]);
             try {
                 one.seen = Long.parseLong(part[2]);
             } catch (NumberFormatException e) {
@@ -50,7 +52,7 @@ final class Friends {
         StringBuilder b = new StringBuilder();
         for (Friend one : byName.values()) {
             b.append(one.name.replaceAll("[\t\r\n]", " ")).append('\t').append(one.emoji).append('\t')
-                    .append(one.seen).append('\n');
+                    .append(one.seen).append('\t').append(one.nick).append('\n');
         }
         return b.toString();
     }
@@ -91,6 +93,34 @@ final class Friends {
             trim();
         }
         one.emoji = emoji;
+    }
+
+    private static String clean(String nick) {
+        String s = Safety.cleanName(nick.replaceAll("[\t\r\n]", " "));
+        return s.equals("?") ? "" : s;
+    }
+
+    /** Gives a person a nickname on this phone; an empty one takes it away. */
+    void setNick(String name, String nick) {
+        Friend one = byName.get(name);
+        if (one == null) {
+            one = new Friend(name);
+            one.seen = System.currentTimeMillis();
+            byName.put(name, one);
+            trim();
+        }
+        one.nick = clean(nick.trim());
+    }
+
+    /** What to show for a person: the nickname if there is one, otherwise their own name. */
+    String shown(String name) {
+        Friend one = byName.get(name);
+        return one == null || one.nick.isEmpty() ? name : one.nick;
+    }
+
+    String nick(String name) {
+        Friend one = byName.get(name);
+        return one == null ? "" : one.nick;
     }
 
     void forget(String name) {

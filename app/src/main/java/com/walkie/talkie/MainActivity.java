@@ -223,7 +223,8 @@ public class MainActivity extends Activity {
                     .setView(box)
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Join", (d, w) -> {
-                        SharedPreferences.Editor e = prefs.edit().putBoolean("simple", easy.isChecked());
+                        SharedPreferences.Editor e = prefs.edit().putBoolean("simple", easy.isChecked())
+                                .putBoolean("autoConnect", true); // an invite means: open the app and you are on
                         if (easy.isChecked()) e.putBoolean("tapToTalk", true);
                         e.apply();
                         joinWith(key, who.getText().toString(), relayKey);
@@ -1380,10 +1381,16 @@ public class MainActivity extends Activity {
         String idle = simple() ? (tapToTalk() ? "Ready. Tap the big button, talk, then tap again."
                 : "Ready. Hold the big button and talk.")
                 : "Standing by (v" + appVersion() + ", " + service.diagnostic() + ")";
+        int streak = streakNow();
+        if (streak >= 2 && heard.isEmpty() && connected) {
+            String days = "🔥 " + streak + (simple() ? " days in a row" : "d");
+            idle = simple() ? idle + "\n" + days : days + " · " + idle;
+        }
         last.setText(L.t(heard.isEmpty() ? (connected ? idle : "") : heard));
         last.setTextColor(muted || heard.startsWith("Media volume") ? Theme.RED : Theme.MUTED);
         showMute(muted);
         List<String> online = service.online();
+        if (connected && !online.isEmpty()) bumpStreak();
         count.setText(connected ? L.t((online.size() + 1) + " ON") : "");
         count.setContentDescription(L.t((online.size() + 1) + " on this channel, counting you"));
         showCode(service.code());
@@ -1401,7 +1408,8 @@ public class MainActivity extends Activity {
         boolean bigName = simple() && talker != null && !service.isTalking();
         callout.setVisibility(bigName ? View.VISIBLE : View.GONE);
         if (bigName) {
-            callout.setText(service.isReplaying() ? L.t("Replay") + ": " + talker : talker + " " + L.t("is talking"));
+            String shownTalker = friends.shown(talker);
+            callout.setText(service.isReplaying() ? L.t("Replay") + ": " + shownTalker : shownTalker + " " + L.t("is talking"));
         }
         whereAmI.setEnabled(connected && looking == null);
         whereAmI.setAlpha(connected && looking == null ? 1f : 0.4f);
@@ -1425,7 +1433,7 @@ public class MainActivity extends Activity {
         } else if (speaker != null) {
             color = Theme.GREEN;
             live = true;
-            talk.show(speaker, L.t(service.isReplaying() ? "replay" : "is talking"), color, service.level(), true);
+            talk.show(friends.shown(speaker), L.t(service.isReplaying() ? "replay" : "is talking"), color, service.level(), true);
         } else if (connected) {
             color = Theme.ACCENT;
             talk.show(L.t(tapToTalk() ? "TAP" : "HOLD"), L.t("to talk"), color, 0, false);
@@ -1435,6 +1443,26 @@ public class MainActivity extends Activity {
         }
         led.setTextColor(connected ? (live ? color : Theme.GREEN) : Theme.OFF);
         scope.show(color, service.level(), live);
+    }
+
+    private long today() {
+        long now = System.currentTimeMillis();
+        return Streak.day(now, java.util.TimeZone.getDefault().getOffset(now));
+    }
+
+    /** Counts today if someone else is on the channel with us. Kept on this phone only. */
+    private void bumpStreak() {
+        long lastDay = prefs.getLong("streakDay", 0);
+        int count = prefs.getInt("streak", 0);
+        long[] next = Streak.next(lastDay, count, today());
+        if (next[0] != lastDay || next[1] != count) {
+            prefs.edit().putLong("streakDay", next[0]).putInt("streak", (int) next[1]).apply();
+        }
+    }
+
+    /** Days in a row, if today already counts; otherwise 0. */
+    private int streakNow() {
+        return prefs.getLong("streakDay", 0) == today() ? prefs.getInt("streak", 0) : 0;
     }
 
     /** Simple mode: the big button, who is on, Mute and a More menu. Nothing else. */
@@ -1560,9 +1588,11 @@ public class MainActivity extends Activity {
         if (met) saveFriends();
         List<Friends.Friend> away = friends.away(new java.util.HashSet<>(online), prefs.getString("name", ""), 6);
         StringBuilder muffled = new StringBuilder();
-        for (String name : online) muffled.append(service.isSilenced(name) ? 'x' : '.').append(friends.emoji(name));
+        for (String name : online) {
+            muffled.append(service.isSilenced(name) ? 'x' : '.').append(friends.emoji(name)).append(friends.nick(name)).append('|');
+        }
         StringBuilder gone = new StringBuilder();
-        for (Friends.Friend f : away) gone.append(f.name).append(f.emoji).append(f.seen / 60_000).append(',');
+        for (Friends.Friend f : away) gone.append(f.name).append(f.emoji).append(f.nick).append(f.seen / 60_000).append(',');
         String key = online + "|" + speaker + "|" + match + "|" + muffled + "|" + gone + "|" + now / 60_000;
         if (key.equals(shownRoster)) return;
         shownRoster = key;
@@ -1576,7 +1606,7 @@ public class MainActivity extends Activity {
         }
         for (String name : online) {
             boolean quiet = service.isSilenced(name);
-            View badge = chip(name, name, BADGES[Math.floorMod(name.hashCode(), BADGES.length)],
+            View badge = chip(name, friends.shown(name), BADGES[Math.floorMod(name.hashCode(), BADGES.length)],
                     name.equals(speaker), friends.emoji(name));
             badge.setAlpha(quiet ? 0.4f : 1f);
             badge.setContentDescription(quiet ? L.t(name + ", silenced") : name);
@@ -1585,7 +1615,7 @@ public class MainActivity extends Activity {
         }
         // Friends who are not on right now, dimmed, with when they were last here.
         for (Friends.Friend f : away) {
-            View badge = chip(f.name, f.name + " · " + L.t(Friends.ago(now - f.seen)),
+            View badge = chip(f.name, friends.shown(f.name) + " · " + L.t(Friends.ago(now - f.seen)),
                     BADGES[Math.floorMod(f.name.hashCode(), BADGES.length)], false, f.emoji);
             badge.setAlpha(0.5f);
             badge.setContentDescription(L.t(f.name + ", not on now"));
@@ -1634,6 +1664,8 @@ public class MainActivity extends Activity {
         List<Runnable> actions = new ArrayList<>();
         items.add("Pick a picture");
         actions.add(() -> pickPicture(name));
+        items.add("Give a nickname");
+        actions.add(() -> askNick(name));
         if (online) {
             boolean quiet = service != null && service.isSilenced(name);
             items.add(quiet ? "Hear them again" : "Silence on this phone");
@@ -1652,6 +1684,31 @@ public class MainActivity extends Activity {
                 .setTitle(name)
                 .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
                 .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** A nickname for someone, kept on this phone only. Leaving it empty goes back to their own name. */
+    private void askNick(String name) {
+        EditText nick = new EditText(this);
+        nick.setSingleLine(true);
+        nick.setHint(L.t("A nickname, e.g. Grandpa"));
+        nick.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
+        nick.setText(friends.nick(name));
+        nick.selectAll();
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        box.addView(nick);
+        new Dlg(this)
+                .setTitle("Nickname for " + name)
+                .setMessage("Only you see it, on this phone. Leave it empty to use their own name.")
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (d, w) -> {
+                    friends.setNick(name, nick.getText().toString());
+                    saveFriends();
+                    shownRoster = null;
+                    refresh();
+                })
                 .show();
     }
 
