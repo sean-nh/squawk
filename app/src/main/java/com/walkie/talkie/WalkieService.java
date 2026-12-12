@@ -1,6 +1,9 @@
 package com.walkie.talkie;
 
 import android.annotation.SuppressLint;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -420,7 +423,8 @@ public class WalkieService extends Service {
                         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
                         return;
                     }
-                    setStatus("Cannot reach relay, retrying...");
+                    setStatus(code == MqttException.REASON_CODE_BROKER_UNAVAILABLE ? "Relay is busy, retrying..."
+                            : !hasInternet() ? "No internet, waiting..." : "Cannot reach relay, retrying...");
                     Thread.sleep(5000);
                 }
             }
@@ -429,6 +433,17 @@ public class WalkieService extends Service {
             setStatus("Check the relay address");
         } catch (Exception e) {
             setStatus("Error: " + e.getMessage());
+        }
+    }
+
+    private boolean hasInternet() {
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            Network n = cm.getActiveNetwork();
+            NetworkCapabilities caps = n == null ? null : cm.getNetworkCapabilities(n);
+            return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (RuntimeException e) {
+            return true; // cannot tell, so do not claim there is none
         }
     }
 

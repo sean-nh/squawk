@@ -816,6 +816,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Shown once, the first time someone connects. */
+    private void showTour() {
+        prefs.edit().putBoolean("toured", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("You are on the air")
+                .setMessage("Hold the big button and talk. Let go to send. Everyone with the same channel code "
+                        + "hears you.\n\nInvite sends a link that sets up a friend.\nFunny sounds and Send location "
+                        + "are below the button.\nLeave disconnects.\n\nIf something looks wrong, tap the small "
+                        + "status line to send a report.")
+                .setPositiveButton("Got it", null)
+                .show();
+    }
+
     // ---- report ----
 
     /** Tap the status line on the radio screen, or Send a report under Options. */
@@ -1070,6 +1083,7 @@ public class MainActivity extends Activity {
         if (!service.isRunning()) return;
 
         boolean connected = service.isConnected();
+        if (connected && !prefs.getBoolean("toured", false)) showTour();
         status.setText(service.status());
         channel.setText(prefs.getString("channel", "").toUpperCase(Locale.getDefault()));
         String heard = service.lastHeard();
