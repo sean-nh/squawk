@@ -88,6 +88,7 @@ public class MainActivity extends Activity {
     private WalkieService service;
     private boolean bound;
     private boolean volumeHeld;
+    private boolean reportSent; // a report was just shared, so ask about stopping when we come back
 
     private View setup;
     private View radio;
@@ -881,6 +882,7 @@ public class MainActivity extends Activity {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             send.setClipData(ClipData.newRawUri("", shot));
         }
+        reportSent = true;
         startActivity(Intent.createChooser(send, "Send report"));
     }
 
@@ -1279,6 +1281,25 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         ticker.postDelayed(tick, 2000);
+        if (reportSent) {
+            reportSent = false;
+            // Back from the share sheet: the service connection needs a moment to come back.
+            ticker.postDelayed(this::askStopAfterReport, 700);
+        }
+    }
+
+    /** Testing is usually over once a report is sent, so offer to stop listening instead of leaving it on. */
+    private void askStopAfterReport() {
+        if (isFinishing() || isDestroyed() || service == null || !service.isRunning()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Stop listening now?")
+                .setMessage("Squawk is still connected and listening in the background. Stop it, or keep it on?")
+                .setPositiveButton("Stop listening", (d, w) -> {
+                    if (service != null) service.disconnect();
+                    show(false);
+                })
+                .setNegativeButton("Keep it on", null)
+                .show();
     }
 
     @Override
