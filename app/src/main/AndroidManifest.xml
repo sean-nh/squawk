@@ -40,6 +40,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Hands the share sheet a screenshot of Squawk when someone sends a report. -->
+        <provider
+            android:name=".ReportProvider"
+            android:authorities="com.walkie.talkie.reports"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <service
             android:name=".WalkieService"
             android:exported="false"

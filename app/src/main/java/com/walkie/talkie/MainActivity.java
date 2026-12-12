@@ -20,7 +20,10 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Typeface;
+import android.os.PowerManager;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -328,6 +331,10 @@ public class MainActivity extends Activity {
         privacy.setTextSize(13);
         privacy.setOnClickListener(v -> showPrivacy());
         options.addView(privacy, spaced(8));
+        Button report = button("Send a report", false);
+        report.setTextSize(13);
+        report.setOnClickListener(v -> askReport());
+        options.addView(report, spaced(8));
         options.addView(text("You have version " + version + ". Long-press Replay for recent messages.",
                 12, Theme.MUTED), spaced(4));
 
@@ -584,6 +591,7 @@ public class MainActivity extends Activity {
         last = fixed("", 12, Theme.MUTED);
         last.setTypeface(Typeface.MONOSPACE);
         last.setSingleLine(true);
+        last.setOnClickListener(tap -> askReport()); // a tap here sends a report
         last.setEllipsize(TextUtils.TruncateAt.END);
         panel.addView(last);
 
@@ -807,6 +815,102 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---- report ----
+
+    /** Tap the status line on the radio screen, or Send a report under Options. */
+    private void askReport() {
+        new AlertDialog.Builder(this)
+                .setTitle("Send a report?")
+                .setMessage("It lists the app version, your phone model, the connection status, how many people "
+                        + "and messages were seen, and a short log of connection events. It has no passwords, "
+                        + "no voices and no locations. A screenshot of this screen can be added. You choose "
+                        + "who gets it.")
+                .setPositiveButton("With screenshot", (d, w) -> sendReport(true))
+                .setNeutralButton("Text only", (d, w) -> sendReport(false))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private String reportText() {
+        StringBuilder b = new StringBuilder("Squawk report\n");
+        b.append("Version: ").append(appVersion()).append('\n');
+        b.append("Phone: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+                .append(", Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT)
+                .append(")\n");
+        b.append("Time: ").append(new java.util.Date()).append('\n');
+        b.append("Password mode: ").append(Vault.ownRelayPassword(prefs) ? "separate relay password" : "one password")
+                .append('\n');
+        PowerManager pm = getSystemService(PowerManager.class);
+        b.append("Unrestricted battery: ").append(pm.isIgnoringBatteryOptimizations(getPackageName())).append('\n');
+        if (service != null && service.isRunning()) {
+            b.append("Status: ").append(service.status()).append('\n');
+            b.append("Channel code: ").append(service.code()).append('\n');
+            b.append("People on, counting me: ").append(service.online().size() + 1).append('\n');
+            b.append("Messages: ").append(service.diagnostic()).append('\n');
+        } else {
+            b.append("Status: not connected\n");
+        }
+        b.append("\nEvents:\n").append(Diag.events());
+        return b.toString();
+    }
+
+    private void sendReport(boolean withScreenshot) {
+        String text = reportText();
+        Bitmap bitmap = withScreenshot ? picture() : null;
+        if (withScreenshot && bitmap == null) toast("Could not take a screenshot, sending text only");
+        if (bitmap == null) {
+            share(text, null);
+            return;
+        }
+        // Writing the file can be slow, so keep it off the screen's thread.
+        new Thread(() -> {
+            Uri shot = save(bitmap);
+            runOnUiThread(() -> {
+                if (shot == null) toast("Could not take a screenshot, sending text only");
+                share(text, shot);
+            });
+        }, "report").start();
+    }
+
+    private void share(String text, Uri shot) {
+        Intent send = new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, text)
+                .putExtra(Intent.EXTRA_SUBJECT, "Squawk report");
+        send.setType("text/plain");
+        if (shot != null) {
+            send.setType("image/png").putExtra(Intent.EXTRA_STREAM, shot)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(ClipData.newRawUri("", shot));
+        }
+        startActivity(Intent.createChooser(send, "Send report"));
+    }
+
+    /** A picture of this screen. */
+    private Bitmap picture() {
+        try {
+            View root = getWindow().getDecorView();
+            if (root.getWidth() <= 0 || root.getHeight() <= 0) return null;
+            Bitmap bitmap = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
+            root.draw(new Canvas(bitmap));
+            return bitmap;
+        } catch (RuntimeException | OutOfMemoryError e) {
+            return null;
+        }
+    }
+
+    /** Kept in our own cache folder and handed to the share sheet through ReportProvider. */
+    private Uri save(Bitmap bitmap) {
+        try {
+            java.io.File dir = ReportProvider.folder(this);
+            if (!dir.isDirectory() && !dir.mkdirs()) return null;
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(dir, "squawk.png"))) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+            return Uri.parse("content://" + ReportProvider.AUTHORITY + "/squawk.png");
+        } catch (java.io.IOException e) {
+            return null;
+        }
+    }
+
     private void showPrivacy() {
         new AlertDialog.Builder(this)
                 .setTitle("How Squawk treats your privacy")
@@ -814,7 +918,8 @@ public class MainActivity extends Activity {
                         + "same password can read them.\n\nThe relay that passes messages on can see your internet "
                         + "address and when you talk, not what you say or where you are.\n\nYour location is sent "
                         + "only when you tap Send location and confirm.\n\nNothing is recorded to storage. The last "
-                        + "few messages stay in memory until you leave.\n\nAnyone with the password can listen, talk "
+                        + "few messages stay in memory until you leave.\n\nA report is sent only when you tap Send a "
+                        + "report and pick where it goes.\n\nAnyone with the password can listen, talk "
                         + "and use any name. Share it only with people you trust.")
                 .setPositiveButton("OK", null)
                 .show();

@@ -131,6 +131,7 @@ public class WalkieService extends Service {
     private volatile String speaker;
     private volatile String lastHeard = "";
     private volatile int heardCount; // valid packets from others since connecting
+    private int staleCount; // only touched on the relay's callback thread
     private volatile int unreadableCount; // packets on our channel that we could not open
     private long speakerId;
     private volatile long speakerUntil;
@@ -335,6 +336,7 @@ public class WalkieService extends Service {
         code = "";
         heardCount = 0;
         unreadableCount = 0;
+        Diag.add("Connecting");
         setStatus("Connecting...");
 
         SharedPreferences p = getSharedPreferences("walkie", MODE_PRIVATE);
@@ -363,12 +365,14 @@ public class WalkieService extends Service {
             c.setCallback(new MqttCallbackExtended() {
                 @Override
                 public void connectComplete(boolean reconnect, String uri) {
+                    Diag.add(reconnect ? "Reconnected to the relay" : "Connected to the relay");
                     // Subscribe off the callback thread, which a blocking call would stall.
                     new Thread(() -> subscribe(c)).start();
                 }
 
                 @Override
                 public void connectionLost(Throwable cause) {
+                    Diag.add("Connection lost: " + (cause == null ? "unknown" : cause.getClass().getSimpleName()));
                     if (running && client == c) setStatus("Connection lost, retrying...");
                 }
 
@@ -400,6 +404,7 @@ public class WalkieService extends Service {
                 } catch (MqttException e) {
                     if (client != c) break;
                     int code = e.getReasonCode();
+                    Diag.add("Could not connect, reason " + code);
                     if (code == MqttException.REASON_CODE_FAILED_AUTHENTICATION
                             || code == MqttException.REASON_CODE_NOT_AUTHORIZED) {
                         setStatus(own ? "Relay refused the login" : "Relay refused the password");
@@ -422,11 +427,13 @@ public class WalkieService extends Service {
     private void subscribe(MqttClient c) {
         try {
             c.subscribe(protocol.topic, 0);
+            Diag.add("Joined the channel");
             if (client != c) return;
             if (lastHeard.startsWith("Connection lost")) lastHeard = "";
             setStatus("Connected");
             send(Protocol.HERE, null, 0);
         } catch (Exception e) {
+            Diag.add("Could not join the channel: " + e.getClass().getSimpleName());
             setStatus("Could not join the channel");
         }
     }
@@ -438,6 +445,7 @@ public class WalkieService extends Service {
         }
         running = false;
         talking = false;
+        Diag.add("Left the channel");
         main.removeCallbacksAndMessages(null);
         MqttClient c = client;
         client = null;
@@ -518,14 +526,15 @@ public class WalkieService extends Service {
         if (pr == null) return;
         Protocol.Packet p = pr.open(data);
         if (p == null) {
-            unreadableCount++;
+            if (++unreadableCount == 1 || unreadableCount % 20 == 0) Diag.add("Unreadable message #" + unreadableCount);
             return;
         }
         if (p.sender == me) return;
-        heardCount++;
+        if (++heardCount == 1) Diag.add("First message from another phone, type " + p.type);
 
         long now = System.currentTimeMillis();
         if (!Protocol.isFresh(p, now)) {
+            if (staleCount++ % 20 == 0) Diag.add("Ignored a message: clock differs by " + (now - p.time) / 1000 + " s");
             lastHeard = "Ignored an old message: check phone clocks";
             changed();
             return;
@@ -541,6 +550,7 @@ public class WalkieService extends Service {
                 }
                 peer = new Peer();
                 peers.put(p.sender, peer);
+                Diag.add("New person on the channel, now " + peers.size() + " known");
             }
             if (p.seq <= peer.seq) return; // repeated or out of order
             peer.seq = p.seq;
