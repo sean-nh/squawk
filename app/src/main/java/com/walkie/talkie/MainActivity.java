@@ -141,6 +141,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         prefs = getSharedPreferences("walkie", MODE_PRIVATE);
         friends = Friends.decode(prefs.getString("friends", ""));
+        L.use(prefs.getInt("lang", 0));
         int skin = prefs.getInt("skin", 0);
         Theme.use(skin);
         if (skin == 1) setTheme(R.style.Squawk_Ice);
@@ -192,7 +193,7 @@ public class MainActivity extends Activity {
         } else {
             // One prompt: who are you, and join. The name is kept for next time.
             EditText who = new EditText(this);
-            who.setHint("Your name, e.g. Maverick");
+            who.setHint(L.t("Your name, e.g. Maverick"));
             who.setSingleLine(true);
             who.setInputType(inputType("name", false));
             who.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
@@ -200,7 +201,7 @@ public class MainActivity extends Activity {
             LinearLayout box = column();
             box.setPadding(dp(22), dp(8), dp(22), 0);
             box.addView(who);
-            new AlertDialog.Builder(this)
+            new Dlg(this)
                     .setTitle("Join this channel?")
                     .setMessage("The link holds the family password. It will replace the one on this phone.")
                     .setView(box)
@@ -249,7 +250,7 @@ public class MainActivity extends Activity {
             b.setTextSize(14);
             b.setOnClickListener(v -> joinSaved(e));
             b.setOnLongClickListener(v -> {
-                new AlertDialog.Builder(this)
+                new Dlg(this)
                         .setTitle("Delete \"" + e.label + "\"?")
                         .setMessage("It is only removed from this phone.")
                         .setNegativeButton("Cancel", null)
@@ -283,14 +284,14 @@ public class MainActivity extends Activity {
         final String chosen = channelName;
         EditText label = new EditText(this);
         label.setSingleLine(true);
-        label.setHint("A name, e.g. Family");
+        label.setHint(L.t("A name, e.g. Family"));
         label.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Saved.MAX_LABEL)});
         label.setText(chosen);
         label.selectAll();
         LinearLayout box = column();
         box.setPadding(dp(22), dp(8), dp(22), 0);
         box.addView(label);
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle("Save this channel")
                 .setMessage("The password is kept encrypted on this phone.")
                 .setView(box)
@@ -394,17 +395,27 @@ public class MainActivity extends Activity {
         options.addView(battery, spaced(8));
         options.addView(text("If messages stop arriving with the screen off, allow Squawk unrestricted battery use.",
                 12, Theme.MUTED));
+        int lang = prefs.getInt("lang", 0);
+        Button language = button("", false);
+        language.setText("Language / Idioma: " + (lang == L.ENGLISH ? "English" : lang == L.SPANISH ? "Español" : L.t("Automatic")));
+        language.setTextSize(13);
+        language.setOnClickListener(v -> {
+            saveFields();
+            prefs.edit().putInt("lang", (prefs.getInt("lang", 0) + 1) % 3).apply();
+            recreate();
+        });
+        options.addView(language, spaced(8));
         options.addView(text("Colour", 12, Theme.MUTED), spaced(8));
         LinearLayout skins = new LinearLayout(this);
         for (int i = 0; i < Theme.NAMES.length; i++) {
             int skin = i;
             boolean chosen = prefs.getInt("skin", 0) == i;
-            Button b = button((chosen ? "● " : "○ ") + Theme.NAMES[i], false);
+            Button b = button((chosen ? "● " : "○ ") + L.t(Theme.NAMES[i]), false);
             b.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13 * fontScale()); // names must not break mid-word
             b.setSingleLine(true);
             b.setPadding(dp(2), dp(10), dp(2), dp(10));
             b.setTextColor(Theme.accentOf(i));
-            b.setContentDescription(Theme.NAMES[i] + (chosen ? " colour, selected" : " colour"));
+            b.setContentDescription(L.t(Theme.NAMES[i] + (chosen ? " colour, selected" : " colour")));
             b.setOnClickListener(v -> {
                 saveFields();
                 prefs.edit().putInt("skin", skin).apply();
@@ -437,7 +448,7 @@ public class MainActivity extends Activity {
         options.addView(privacy, spaced(8));
         Button forget = button("Forget the people I have met", false);
         forget.setTextSize(13);
-        forget.setOnClickListener(v -> new AlertDialog.Builder(this)
+        forget.setOnClickListener(v -> new Dlg(this)
                 .setTitle("Forget everyone?")
                 .setMessage("Removes the list of people and their pictures from this phone. They come back as you meet them again.")
                 .setNegativeButton("Cancel", null)
@@ -488,7 +499,7 @@ public class MainActivity extends Activity {
 
         Runnable arrange = () -> {
             boolean own = ownPassword.isChecked();
-            label.setText(own ? "Channel passphrase" : "Family password");
+            label.setText(L.t(own ? "Channel passphrase" : "Family password"));
             note.setVisibility(own ? View.GONE : View.VISIBLE);
             single.setVisibility(own ? View.VISIBLE : View.GONE);
             separate.setVisibility(own ? View.VISIBLE : View.GONE);
@@ -512,7 +523,7 @@ public class MainActivity extends Activity {
 
     private void showAdvanced(boolean open) {
         advanced.setVisibility(open ? View.VISIBLE : View.GONE);
-        advancedToggle.setText(open ? "Hide advanced settings" : "Advanced settings");
+        advancedToggle.setText(L.t(open ? "Hide advanced settings" : "Advanced settings"));
     }
 
     /** Adds a labelled box to a card and returns the label. */
@@ -524,7 +535,7 @@ public class MainActivity extends Activity {
         TextView label = text(f[1], 12, Theme.MUTED);
         into.addView(label, spaced(8));
         EditText e = new EditText(this);
-        e.setHint(f[2]);
+        e.setHint(L.t(f[2]));
         e.setHintTextColor(Theme.OFF);
         e.setTextColor(Theme.TEXT);
         e.setSingleLine(true);
@@ -613,7 +624,7 @@ public class MainActivity extends Activity {
         }
         String family = Safety.familyKey(Vault.get(prefs, "passphrase"));
         if (!own && standard && family.length() >= Safety.MIN_PASSPHRASE) {
-            new AlertDialog.Builder(this)
+            new Dlg(this)
                     .setTitle("Share join link?")
                     .setMessage("Friends tap the link and are in, with nothing to type. The link holds the "
                             + "family password, so send it only to people you trust.")
@@ -628,7 +639,7 @@ public class MainActivity extends Activity {
             share("Join me on Squawk.\n1. Install it: " + APP_LINK + "\n2. Enter your name and our family password.");
             return;
         }
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle("Share invite?")
                 .setMessage("The invite holds your relay login and channel passphrase. "
                         + "Anyone who gets it can listen and talk, so send it only to people you trust.")
@@ -657,8 +668,8 @@ public class MainActivity extends Activity {
     }
 
     private void share(String message) {
-        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message);
-        startActivity(Intent.createChooser(send, "Share invite"));
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, L.t(message));
+        startActivity(Intent.createChooser(send, L.t("Share invite")));
     }
 
     // ---- radio screen ----
@@ -809,7 +820,7 @@ public class MainActivity extends Activity {
             r.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
             r.setGravity(Gravity.CENTER);
             r.setBackground(box(Theme.PANEL, Theme.EDGE, 14));
-            r.setContentDescription("Send reaction: " + REACTION_NAMES[i]);
+            r.setContentDescription(L.t("Send reaction: " + REACTION_NAMES[i]));
             r.setOnClickListener(b -> {
                 if (service != null) service.sendReaction(which);
             });
@@ -860,7 +871,7 @@ public class MainActivity extends Activity {
     private void askToSilence(String name) {
         if (service == null) return;
         boolean quiet = service.isSilenced(name);
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle(quiet ? "Hear " + name + " again?" : "Silence " + name + "?")
                 .setMessage(quiet ? "Their voice and location will come through again."
                         : "Only on this phone. You will not hear them or get their location.")
@@ -881,7 +892,7 @@ public class MainActivity extends Activity {
                     Manifest.permission.ACCESS_COARSE_LOCATION}, 3);
             return;
         }
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle("Send your location?")
                 .setMessage("Everyone on the channel gets where you are right now, once. "
                         + "Squawk does not keep following you.")
@@ -963,7 +974,7 @@ public class MainActivity extends Activity {
         } else if (!places.isEmpty()) {
             String[] lines = new String[places.size()];
             for (int i = 0; i < lines.length; i++) lines[i] = describe(places.get(i));
-            new AlertDialog.Builder(this)
+            new Dlg(this)
                     .setTitle("Shared locations")
                     .setItems(lines, (d, which) -> openPlace(places.get(which)))
                     .setNegativeButton("Cancel", null)
@@ -973,14 +984,14 @@ public class MainActivity extends Activity {
 
     private static String describe(WalkieService.Place place) {
         long minutes = (System.currentTimeMillis() - place.at) / 60_000;
-        return place.name + (minutes < 1 ? ", just now" : ", " + minutes + " min ago")
-                + (place.accuracy > 0 ? " (within " + place.accuracy + " m)" : "");
+        return place.name + (minutes < 1 ? L.t(", just now") : L.t(", " + minutes + " min ago"))
+                + (place.accuracy > 0 ? L.t(" (within " + place.accuracy + " m)") : "");
     }
 
     private void openPlace(WalkieService.Place place) {
         // Built from numbers only, so nothing a sender types can end up in the link.
         String at = String.format(Locale.ROOT, "%.6f,%.6f", place.latitude, place.longitude);
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle(describe(place))
                 .setItems(new String[]{"Drive there in Waze", "Open in another maps app"}, (d, which) -> view(
                         which == 0 ? "https://waze.com/ul?ll=" + at + "&navigate=yes" : "geo:" + at + "?q=" + at))
@@ -999,7 +1010,7 @@ public class MainActivity extends Activity {
     /** Shown once, the first time someone connects. */
     private void showTour() {
         prefs.edit().putBoolean("toured", true).apply();
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle("You are on the air")
                 .setMessage("Hold the big button and talk. Let go to send. Everyone with the same channel code "
                         + "hears you.\n\nInvite sends a link that sets up a friend.\nFunny sounds and Send location "
@@ -1013,7 +1024,7 @@ public class MainActivity extends Activity {
 
     /** Tap the status line on the radio screen, or Send a report under Options. */
     private void askReport() {
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle("Send a report?")
                 .setMessage("It lists the app version, your phone model, the connection status, how many people "
                         + "and messages were seen, and a short log of connection events. It has no passwords, "
@@ -1076,7 +1087,7 @@ public class MainActivity extends Activity {
             send.setClipData(ClipData.newRawUri("", shot));
         }
         reportSent = true;
-        startActivity(Intent.createChooser(send, "Send report"));
+        startActivity(Intent.createChooser(send, L.t("Send report")));
     }
 
     /** A picture of this screen. */
@@ -1107,7 +1118,7 @@ public class MainActivity extends Activity {
     }
 
     private void showPrivacy() {
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle("How Squawk treats your privacy")
                 .setMessage("Voices, call signs and locations are encrypted on your phone. Only people with the "
                         + "same password can read them.\n\nThe relay that passes messages on can see your internet "
@@ -1125,7 +1136,7 @@ public class MainActivity extends Activity {
     private boolean pickMessage() {
         if (service == null || !service.canReplay()) return false;
         List<String> lines = service.history();
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle("Recent messages")
                 .setItems(lines.toArray(new String[0]), (dialog, which) -> {
                     // A message that arrived meanwhile has pushed the others down.
@@ -1143,7 +1154,7 @@ public class MainActivity extends Activity {
 
     private void pickSound() {
         int count = prefs.getBoolean("rudeSounds", true) ? Sounds.NAMES.length : Sounds.FIRST_RUDE;
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle("Send a sound to everyone")
                 .setItems(Arrays.copyOf(Sounds.NAMES, count), (dialog, which) -> {
                     if (service != null) service.sendSound(which);
@@ -1167,7 +1178,7 @@ public class MainActivity extends Activity {
         Button b = button(label, false);
         b.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12 * fontScale());
         b.setSingleLine(true);
-        b.setContentDescription(description);
+        b.setContentDescription(L.t(description));
         Drawable d = getDrawable(icon).mutate();
         d.setTint(Theme.ACCENT);
         d.setBounds(0, 0, dp(22), dp(22));
@@ -1266,7 +1277,7 @@ public class MainActivity extends Activity {
 
         boolean connected = service.isConnected();
         if (connected && !prefs.getBoolean("toured", false)) showTour();
-        status.setText(service.status());
+        status.setText(L.t(service.status()));
         channel.setText(prefs.getString("channel", "").toUpperCase(Locale.getDefault()));
         String heard = service.lastHeard();
         boolean muted = service.isMuted();
@@ -1275,12 +1286,12 @@ public class MainActivity extends Activity {
         } else if (getSystemService(AudioManager.class).getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
             heard = "Media volume is off: turn it up";
         }
-        last.setText(heard.isEmpty() ? (connected ? "Standing by (v" + appVersion() + ", " + service.diagnostic() + ")" : "") : heard);
+        last.setText(L.t(heard.isEmpty() ? (connected ? "Standing by (v" + appVersion() + ", " + service.diagnostic() + ")" : "") : heard));
         last.setTextColor(muted || heard.startsWith("Media volume") ? Theme.RED : Theme.MUTED);
         showMute(muted);
         List<String> online = service.online();
-        count.setText(connected ? (online.size() + 1) + " ON" : "");
-        count.setContentDescription((online.size() + 1) + " on this channel, counting you");
+        count.setText(connected ? L.t((online.size() + 1) + " ON") : "");
+        count.setContentDescription(L.t((online.size() + 1) + " on this channel, counting you"));
         showCode(service.code());
         showRoster(online, service.speaker());
         sounds.setVisibility(prefs.getBoolean("funnySounds", true) ? View.VISIBLE : View.GONE);
@@ -1294,10 +1305,10 @@ public class MainActivity extends Activity {
         showPop(service.pop());
         whereAmI.setEnabled(connected && looking == null);
         whereAmI.setAlpha(connected && looking == null ? 1f : 0.4f);
-        whereAmI.setText(looking == null ? "Send location" : "Finding you...");
+        whereAmI.setText(L.t(looking == null ? "Send location" : "Finding you..."));
         List<WalkieService.Place> places = service.places();
         found.setVisibility(places.isEmpty() ? View.GONE : View.VISIBLE);
-        if (!places.isEmpty()) found.setText(places.get(0).name + "'s location: open");
+        if (!places.isEmpty()) found.setText(L.t(places.get(0).name + "'s location: open"));
         boolean canReplay = service.canReplay();
         replay.setEnabled(canReplay);
         replay.setAlpha(canReplay ? 1f : 0.4f);
@@ -1309,18 +1320,18 @@ public class MainActivity extends Activity {
             long s = service.talkingSeconds();
             color = Theme.RED;
             live = true;
-            talk.show("ON AIR", String.format(Locale.ROOT, "%d:%02d / 1:00", s / 60, s % 60),
+            talk.show(L.t("ON AIR"), String.format(Locale.ROOT, "%d:%02d / 1:00", s / 60, s % 60),
                     color, service.level(), true);
         } else if (speaker != null) {
             color = Theme.GREEN;
             live = true;
-            talk.show(speaker, service.isReplaying() ? "replay" : "is talking", color, service.level(), true);
+            talk.show(speaker, L.t(service.isReplaying() ? "replay" : "is talking"), color, service.level(), true);
         } else if (connected) {
             color = Theme.ACCENT;
-            talk.show(tapToTalk() ? "TAP" : "HOLD", "to talk", color, 0, false);
+            talk.show(L.t(tapToTalk() ? "TAP" : "HOLD"), L.t("to talk"), color, 0, false);
         } else {
             color = Theme.OFF;
-            talk.show("WAIT", "", color, 0, false);
+            talk.show(L.t("WAIT"), "", color, 0, false);
         }
         led.setTextColor(connected ? (live ? color : Theme.GREEN) : Theme.OFF);
         scope.show(color, service.level(), live);
@@ -1333,15 +1344,15 @@ public class MainActivity extends Activity {
         icon.setTint(muted ? Theme.RED : Theme.ACCENT);
         icon.setBounds(0, 0, dp(22), dp(22));
         mute.setCompoundDrawables(null, icon, null, null);
-        mute.setText(muted ? "Muted" : "Mute");
+        mute.setText(L.t(muted ? "Muted" : "Mute"));
         mute.setTextColor(muted ? Theme.RED : Theme.ACCENT);
-        mute.setContentDescription(muted ? "Muted. Tap to hear voices again" : "Mute incoming voices");
+        mute.setContentDescription(L.t(muted ? "Muted. Tap to hear voices again" : "Mute incoming voices"));
     }
 
     private void showCode(String value) {
-        code.setText(value.isEmpty() ? "" : "CODE\n" + value);
+        code.setText(value.isEmpty() ? "" : L.t("CODE") + "\n" + value);
         // Spelled out, so a screen reader does not try to say it as a word.
-        code.setContentDescription("Channel code " + String.join(" ", value.split("")));
+        code.setContentDescription(L.t("Channel code " + String.join(" ", value.split(""))));
     }
 
     /** One badge per person on the channel, rebuilt only when something changes. */
@@ -1371,16 +1382,16 @@ public class MainActivity extends Activity {
             View badge = chip(name, name, BADGES[Math.floorMod(name.hashCode(), BADGES.length)],
                     name.equals(speaker), friends.emoji(name));
             badge.setAlpha(quiet ? 0.4f : 1f);
-            badge.setContentDescription(quiet ? name + ", silenced" : name);
+            badge.setContentDescription(quiet ? L.t(name + ", silenced") : name);
             badge.setOnClickListener(v -> personMenu(name, true));
             roster.addView(badge);
         }
         // Friends who are not on right now, dimmed, with when they were last here.
         for (Friends.Friend f : away) {
-            View badge = chip(f.name, f.name + " · " + Friends.ago(now - f.seen),
+            View badge = chip(f.name, f.name + " · " + L.t(Friends.ago(now - f.seen)),
                     BADGES[Math.floorMod(f.name.hashCode(), BADGES.length)], false, f.emoji);
             badge.setAlpha(0.5f);
-            badge.setContentDescription(f.name + ", not on now");
+            badge.setContentDescription(L.t(f.name + ", not on now"));
             badge.setOnClickListener(v -> personMenu(f.name, false));
             roster.addView(badge);
         }
@@ -1410,7 +1421,7 @@ public class MainActivity extends Activity {
                 refresh();
             });
         }
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle(name)
                 .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
                 .setNegativeButton("Cancel", null)
@@ -1421,7 +1432,7 @@ public class MainActivity extends Activity {
     private void pickPicture(String name) {
         LinearLayout grid = column();
         grid.setPadding(dp(12), dp(8), dp(12), 0);
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Picture for " + name).setView(grid)
+        AlertDialog.Builder b = new Dlg(this).setTitle("Picture for " + name).setView(grid)
                 .setNegativeButton("Cancel", null);
         final AlertDialog[] dialog = new AlertDialog[1];
         LinearLayout row = null;
@@ -1436,7 +1447,7 @@ public class MainActivity extends Activity {
             t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 28);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, dp(8), 0, dp(8));
-            t.setContentDescription("Picture " + (i + 1));
+            t.setContentDescription(L.t("Picture " + (i + 1)));
             t.setOnClickListener(v -> {
                 friends.setEmoji(name, emoji);
                 saveFriends();
@@ -1460,6 +1471,7 @@ public class MainActivity extends Activity {
     private View chip(String name, String label, int color, boolean talking, String emoji) {
         boolean pictured = !emoji.isEmpty();
         TextView t = fixed(pictured ? emoji + "  " + label : label, 14, talking ? 0xFF08130C : Theme.TEXT);
+        t.setText(pictured ? emoji + "  " + label : label); // a person's name is never translated
         t.setBackground(box(talking ? Theme.GREEN : Theme.PANEL, talking ? Theme.GREEN : Theme.EDGE, 22));
         t.setGravity(Gravity.CENTER_VERTICAL);
         if (pictured) {
@@ -1547,7 +1559,7 @@ public class MainActivity extends Activity {
     private void start() {
         startForegroundService(new Intent(this, WalkieService.class));
         show(true);
-        status.setText("Connecting...");
+        status.setText(L.t("Connecting..."));
         channel.setText(prefs.getString("channel", "").toUpperCase(Locale.getDefault()));
         last.setText("");
         count.setText("");
@@ -1556,7 +1568,7 @@ public class MainActivity extends Activity {
         roster.removeAllViews();
         replay.setEnabled(false);
         replay.setAlpha(0.4f);
-        talk.show("WAIT", "", Theme.OFF, 0, false);
+        talk.show(L.t("WAIT"), "", Theme.OFF, 0, false);
         scope.show(Theme.OFF, 0, false);
     }
 
@@ -1584,7 +1596,7 @@ public class MainActivity extends Activity {
     /** Testing is usually over once a report is sent, so offer to stop listening instead of leaving it on. */
     private void askStopAfterReport() {
         if (isFinishing() || isDestroyed() || service == null || !service.isRunning()) return;
-        new AlertDialog.Builder(this)
+        new Dlg(this)
                 .setTitle("Stop listening now?")
                 .setMessage("Squawk is still connected and listening in the background. Stop it, or keep it on?")
                 .setPositiveButton("Stop listening", (d, w) -> {
@@ -1637,7 +1649,7 @@ public class MainActivity extends Activity {
 
     private TextView text(String value, int size, int color) {
         TextView t = new TextView(this);
-        t.setText(value);
+        t.setText(L.t(value));
         t.setTextSize(size);
         t.setTextColor(color);
         t.setPadding(0, dp(2), 0, dp(2));
@@ -1646,7 +1658,7 @@ public class MainActivity extends Activity {
 
     private CheckBox check(String label, boolean on) {
         CheckBox c = new CheckBox(this);
-        c.setText(label);
+        c.setText(L.t(label));
         c.setTextColor(Theme.TEXT);
         c.setButtonTintList(ColorStateList.valueOf(Theme.ACCENT));
         c.setChecked(on);
@@ -1655,7 +1667,7 @@ public class MainActivity extends Activity {
 
     private Button button(String label, boolean primary) {
         Button b = new Button(this);
-        b.setText(label);
+        b.setText(L.t(label));
         b.setAllCaps(false);
         b.setTextSize(15);
         b.setTextColor(primary ? Theme.BACKGROUND : Theme.ACCENT);
@@ -1690,6 +1702,6 @@ public class MainActivity extends Activity {
     }
 
     private void toast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        Toast.makeText(this, L.t(message), Toast.LENGTH_LONG).show();
     }
 }

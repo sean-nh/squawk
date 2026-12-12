@@ -21,7 +21,7 @@ final class HeroView extends View {
 
     HeroView(Context context) {
         super(context);
-        setContentDescription("Squawk. Push to talk, any distance");
+        setContentDescription(L.t("Squawk. Push to talk, any distance"));
     }
 
     @Override
@@ -99,7 +99,7 @@ final class HeroView extends View {
         paint.setTypeface(Typeface.DEFAULT);
         paint.setColor(Theme.MUTED);
         paint.setTextSize(13.5f * u);
-        canvas.drawText("Push to talk, any distance", left + 73 * u, 84 * u, paint);
+        canvas.drawText(L.t("Push to talk, any distance"), left + 73 * u, 84 * u, paint);
 
         if (age < ANIMATE_MS) postInvalidateDelayed(33);
     }

@@ -335,6 +335,7 @@ public class WalkieService extends Service {
     // ---- connection ----
 
     private void connect() {
+        L.use(getSharedPreferences("walkie", MODE_PRIVATE).getInt("lang", 0));
         running = true;
         PowerManager pm = getSystemService(PowerManager.class);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "walkie:listen");
@@ -460,7 +461,7 @@ public class WalkieService extends Service {
         if (!isConnected() || talking || index < 0 || index >= Fun.REACTIONS.length) return;
         byte[] bytes = Fun.reactionBytes(index);
         new Thread(() -> send(Protocol.REACT, bytes, bytes.length)).start();
-        showPop("You", Fun.REACTIONS[index]);
+        showPop(L.t("You"), Fun.REACTIONS[index]);
         changed();
     }
 
@@ -989,7 +990,7 @@ public class WalkieService extends Service {
 
     private Notification buildNotification(String text) {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel("listen", "Listening", NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel("listen", L.t("Listening"), NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1,
@@ -997,13 +998,13 @@ public class WalkieService extends Service {
         return new Notification.Builder(this, "listen")
                 .setSmallIcon(R.drawable.ic_radio)
                 .setColor(Theme.ACCENT)
-                .setContentTitle("Squawk is on")
-                .setContentText(text)
+                .setContentTitle(L.t("Squawk is on"))
+                .setContentText(L.t(text))
                 .setContentIntent(open)
-                .addAction(new Notification.Action.Builder(null, muted ? "Unmute" : "Mute",
+                .addAction(new Notification.Action.Builder(null, L.t(muted ? "Unmute" : "Mute"),
                         PendingIntent.getService(this, 2, new Intent(this, WalkieService.class).setAction(MUTE),
                                 PendingIntent.FLAG_IMMUTABLE)).build())
-                .addAction(new Notification.Action.Builder(null, "Disconnect", stop).build())
+                .addAction(new Notification.Action.Builder(null, L.t("Disconnect"), stop).build())
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)

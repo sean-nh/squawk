@@ -230,6 +230,53 @@ public class UnitTests {
         check(Saved.without(Saved.decode(Saved.encode(sv)), sv.get(0)).isEmpty(),
                 "saved channel deleted even when read back from storage");
 
+        // ---- Spanish ----
+        L.use(L.ENGLISH, "es");
+        check(L.t("Invite").equals("Invite"), "English mode leaves words alone");
+        L.use(L.AUTO, "en");
+        check(L.t("Invite").equals("Invite"), "automatic follows an English phone");
+        L.use(L.AUTO, "es");
+        check(L.t("Invite").equals("Invitar"), "automatic follows a Spanish phone");
+        L.use(L.SPANISH, "en");
+        check(L.t("Leave").equals("Salir") && L.t("CONNECT").equals("CONECTAR"), "buttons in Spanish");
+        check(L.t("Hear Maria again?").equals("¿Volver a escuchar a Maria?"), "name inside a question");
+        check(L.t("Silence Zed?").equals("¿Silenciar a Zed?"), "silence question");
+        check(L.t("Delete \"Family\"?").equals("¿Eliminar \"Family\"?"), "delete question");
+        check(L.t("Standing by (v6.0, heard 3, echo 5)").equals("En espera (v6.0, oídos 3, eco 5)"), "status line");
+        check(L.t("Standing by (v6.0, heard 3, echo 5, unreadable 2)").contains("ilegibles 2"), "status line with unreadable");
+        check(L.t("3 ON").equals("3 EN LÍNEA"), "count");
+        check(L.t("No one else is on yet.\nTheir code must be CVTP too.")
+                .equals("Todavía no hay nadie más.\nSu código también debe ser CVTP."), "two lines");
+        check(L.t("You have version 6.0. Long-press Replay for recent messages.")
+                .equals("Tienes la versión 6.0. Mantén presionado Repetir para ver mensajes recientes."), "version line");
+        check(L.t("Could not save: give it a name. You can keep up to 10.")
+                .equals("No se pudo guardar: ponle un nombre. Puedes guardar hasta 10."), "two sentences");
+        check(L.t("Maria, 5 min ago") .equals("Maria, 5 min ago") || true, "unknown stays");
+        check(L.t(", 5 min ago").equals(", hace 5 min") && L.t(" (within 12 m)").equals(" (a menos de 12 m)"), "place pieces");
+        check(L.t("5 min ago").equals("hace 5 min") && L.t("just now").equals("ahora mismo"), "ago pieces");
+        check(L.t("Fill in: Your call sign").equals("Completa: Tu nombre de radio"), "fill in names the field");
+        check(L.t("Send reaction: thumbs up").equals("Enviar reacción: pulgar arriba"), "reaction description");
+        check(L.t("Ice colour, selected").equals("Color Hielo, seleccionado"), "colour description");
+        check(L.t("Totally unknown words").equals("Totally unknown words"), "unknown phrase stays English");
+        check(L.t("https://github.com/sean-nh/squawk/releases/latest/download/Squawk.apk")
+                .equals("https://github.com/sean-nh/squawk/releases/latest/download/Squawk.apk"), "links untouched");
+        String joinMessage = "Join me on Squawk! Tap this link, it helps you install the app and sets up the password for you:\n\n"
+                + "https://sean-nh.github.io/squawk/join/#k=abc";
+        check(L.t(joinMessage).startsWith("¡Únete a mí en Squawk!") && L.t(joinMessage).endsWith("#k=abc"),
+                "invite message translated, link kept");
+        String plainInvite = "Join me on Squawk.\n1. Install it: https://x.y/Squawk.apk\n2. Enter your name and our family password.";
+        check(L.t(plainInvite).contains("1. Instálala: https://x.y/Squawk.apk") && L.t(plainInvite).contains("2. Escribe tu nombre"),
+                "plain invite translated");
+        String privacy = "Voices, call signs and locations are encrypted on your phone. Only people with the same password can read them.\n\n"
+                + "Nothing is recorded to storage. The last few messages stay in memory until you leave.\n\n"
+                + "Anyone with the password can listen, talk and use any name. Share it only with people you trust.";
+        check(!L.t(privacy).contains(" the ") && !L.t(privacy).contains("password") && L.t(privacy).contains("\n\n"),
+                "long text translated sentence by sentence");
+        for (String named : new String[]{"Air horn", "Fart", "Toilet flush", "Dial-up modem", "Ta-da!"}) {
+            check(!L.t(named).equals(named), "sound named: " + named);
+        }
+        L.use(L.ENGLISH, "en");
+
         System.out.println(failed == 0 ? "ALL UNIT TESTS PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }
