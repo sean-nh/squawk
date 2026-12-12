@@ -372,6 +372,20 @@ final class L {
         p("Ready. Hold the big button and talk.", "Listo. Mantén el botón grande y habla.");
         p("Muted: tap Mute to hear again", "En silencio: toca Silencio para volver a oír");
         p("More", "Más");
+        p("Tap here if you cannot see them.", "Toca aquí si no los ves.");
+        p("Cannot see anyone?", "¿No ves a nadie?");
+        p("This phone is not getting through to the relay yet. Check the internet, then try Stop and leave and connect again.",
+                "Este celular todavía no llega al relé. Revisa el internet, luego prueba Parar y salir y conéctate otra vez.");
+        p("Someone is on this code, but their Squawk could not be read. Ask them to install the newest Squawk.",
+                "Hay alguien en este código, pero su Squawk no se pudo leer. Pídele que instale el Squawk más nuevo.");
+        p("This phone is working. The other person just has to be on the same code.",
+                "Este celular funciona. La otra persona solo tiene que estar en el mismo código.");
+        p("Your code is", "Tu código es");
+        p("Ask them to open Squawk and look at the CODE at the top. It must be the same.",
+                "Pídele que abra Squawk y mire el CÓDIGO arriba. Tiene que ser el mismo.");
+        p("Both phones need the newest Squawk", "Los dos celulares necesitan el Squawk más nuevo");
+        p("Last seen:", "Visto por última vez:");
+        p("Simple mode: the whole area around the button talks", "Modo simple: toda la zona alrededor del botón habla");
         p("Connect by itself when I open Squawk", "Conectar solo al abrir Squawk");
         p("Invite a friend", "Invitar a un amigo");
         p("Stop and leave", "Parar y salir");

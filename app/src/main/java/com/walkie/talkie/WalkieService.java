@@ -221,6 +221,17 @@ public class WalkieService extends Service {
                 + (unreadableCount > 0 ? ", unreadable " + unreadableCount : "");
     }
 
+    /** 0 = not joined yet, 1 = joined but the relay has not passed our own message back, 2 = working. */
+    int relayState() {
+        if (joinedAt == 0) return 0;
+        return echoCount > 0 ? 2 : 1;
+    }
+
+    /** Packets on our channel that arrived but could not be opened. */
+    int unreadable() {
+        return unreadableCount;
+    }
+
     float level() {
         return level;
     }

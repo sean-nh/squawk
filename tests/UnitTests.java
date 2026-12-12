@@ -241,6 +241,11 @@ public class UnitTests {
         check(L.t("Leave").equals("Salir") && L.t("CONNECT").equals("CONECTAR"), "buttons in Spanish");
         check(L.t("Hear Maria again?").equals("¿Volver a escuchar a Maria?"), "name inside a question");
         check(L.t("Silence Zed?").equals("¿Silenciar a Zed?"), "silence question");
+        check(L.t("Cannot see anyone?").equals("¿No ves a nadie?"), "help title in Spanish");
+        check(L.t("Your code is").equals("Tu código es") && L.t("Last seen:").equals("Visto por última vez:"), "help lines in Spanish");
+        check(L.t("Tap here if you cannot see them.").equals("Toca aquí si no los ves."), "tap-for-help hint in Spanish");
+        check(L.t("No one else is on yet.\nTap here if you cannot see them.").equals("Todavía no hay nadie más.\nToca aquí si no los ves."), "two-line alone text in Spanish");
+        check(L.t("Simple mode: the whole area around the button talks").startsWith("Modo simple"), "wide tap option in Spanish");
         check(L.t("Delete \"Family\"?").equals("¿Eliminar \"Family\"?"), "delete question");
         check(L.t("Standing by (v6.0, heard 3, echo 5)").equals("En espera (v6.0, oídos 3, eco 5)"), "status line");
         check(L.t("Standing by (v6.0, heard 3, echo 5, unreadable 2)").contains("ilegibles 2"), "status line with unreadable");

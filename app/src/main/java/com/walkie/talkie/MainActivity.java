@@ -400,6 +400,9 @@ public class MainActivity extends Activity {
             e.apply();
         });
         options.addView(easy, spaced(4));
+        CheckBox wide = check("Simple mode: the whole area around the button talks", prefs.getBoolean("easyTap", true));
+        wide.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("easyTap", on).apply());
+        options.addView(wide, spaced(4));
         CheckBox auto = check("Connect by itself when I open Squawk", prefs.getBoolean("autoConnect", false));
         auto.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("autoConnect", on).apply());
         options.addView(auto, spaced(4));
@@ -1193,6 +1196,11 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    /** Simple mode: the whole dark area around the button talks, not only the circle. */
+    private boolean easyTap() {
+        return simple() && prefs.getBoolean("easyTap", true);
+    }
+
     private boolean tapToTalk() {
         return prefs.getBoolean("tapToTalk", false);
     }
@@ -1240,7 +1248,7 @@ public class MainActivity extends Activity {
         if (service == null) return true;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                if (!talk.hits(event.getX(), event.getY())) return false;
+                if (!easyTap() && !talk.hits(event.getX(), event.getY())) return false;
                 if (tapToTalk() && service.isTalking() && !service.isSendingSound()) {
                     release();
                 } else {
@@ -1477,8 +1485,9 @@ public class MainActivity extends Activity {
         roster.removeAllViews();
         if (online.isEmpty()) {
             TextView alone = fixed(match.isEmpty() ? "No one else is on yet"
-                    : "No one else is on yet.\nTheir code must be " + match + " too.", 13, Theme.MUTED);
+                    : "No one else is on yet.\nTap here if you cannot see them.", 13, Theme.MUTED);
             alone.setPadding(dp(4), dp(8), dp(4), dp(8));
+            alone.setOnClickListener(v -> showLonelyHelp());
             roster.addView(alone);
         }
         for (String name : online) {
@@ -1499,6 +1508,36 @@ public class MainActivity extends Activity {
             badge.setOnClickListener(v -> personMenu(f.name, false));
             roster.addView(badge);
         }
+    }
+
+    /** Why can't I see anyone? Says what this phone can know, and what the other person must check. */
+    private void showLonelyHelp() {
+        if (service == null || !service.isConnected()) return;
+        String mine = service.code();
+        StringBuilder m = new StringBuilder();
+        int relay = service.relayState();
+        if (relay == 1) {
+            m.append(L.t("This phone is not getting through to the relay yet. Check the internet, then try Stop and leave and connect again."));
+        } else if (service.unreadable() > 0) {
+            m.append(L.t("Someone is on this code, but their Squawk could not be read. Ask them to install the newest Squawk."));
+        } else {
+            m.append(L.t("This phone is working. The other person just has to be on the same code."));
+        }
+        m.append("\n\n").append(L.t("Your code is")).append(" ").append(mine).append(". ")
+                .append(L.t("Ask them to open Squawk and look at the CODE at the top. It must be the same."));
+        m.append("\n\n").append(L.t("Both phones need the newest Squawk") + " (v" + appVersion() + ").");
+        List<Friends.Friend> away = friends.away(new java.util.HashSet<String>(), prefs.getString("name", ""), 3);
+        if (!away.isEmpty()) {
+            long now = System.currentTimeMillis();
+            m.append("\n\n").append(L.t("Last seen:"));
+            for (Friends.Friend f : away) m.append("\n").append(f.name).append(" · ").append(L.t(Friends.ago(now - f.seen)));
+        }
+        new Dlg(this)
+                .setTitle("Cannot see anyone?")
+                .setMessage(m.toString())
+                .setPositiveButton("OK", null)
+                .setNeutralButton("Send a report", (d, w) -> askReport())
+                .show();
     }
 
     private void saveFriends() {
