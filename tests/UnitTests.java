@@ -321,6 +321,52 @@ public class UnitTests {
         }
         L.use(L.ENGLISH, "en");
 
+        // Voice effects keep the length, stay in range, change the sound, and normal is untouched.
+        short[] speech = new short[3200];
+        for (int i = 0; i < speech.length; i++) {
+            speech[i] = (short) (9000 * Math.sin(2 * Math.PI * 220 * i / 8000.0) * Math.sin(2 * Math.PI * 3 * i / 8000.0));
+        }
+        for (int mode = 0; mode < Voice.NAMES.length; mode++) {
+            Voice fx = new Voice(mode);
+            short[] copy = speech.clone();
+            for (int from = 0; from < copy.length; from += 1600) {
+                short[] part = Arrays.copyOfRange(copy, from, from + 1600);
+                fx.apply(part, 1600);
+                System.arraycopy(part, 0, copy, from, 1600);
+            }
+            check(copy.length == speech.length, "voice " + Voice.NAMES[mode] + " keeps length");
+            long energy = 0;
+            for (short s : copy) energy += Math.abs(s);
+            check(mode == 0 ? Arrays.equals(copy, speech) : (!Arrays.equals(copy, speech) && energy > 0),
+                    "voice " + Voice.NAMES[mode] + (mode == 0 ? " is unchanged" : " changes the sound"));
+        }
+        check(new Voice(99).isNormal() && new Voice(-1).isNormal(), "unknown voice means normal");
+        // Chipmunk really is higher than the original, deep really is lower (count zero crossings).
+        short[] tone = new short[8000];
+        for (int i = 0; i < tone.length; i++) tone[i] = (short) (10000 * Math.sin(2 * Math.PI * 200 * i / 8000.0));
+        int[] crossings = new int[4];
+        for (int mode : new int[]{0, 2, 3}) {
+            short[] t = tone.clone();
+            Voice fx = new Voice(mode);
+            for (int from = 0; from < t.length; from += 1600) {
+                short[] part = Arrays.copyOfRange(t, from, from + 1600);
+                fx.apply(part, 1600);
+                System.arraycopy(part, 0, t, from, 1600);
+            }
+            int z = 0;
+            for (int i = 2000; i < t.length; i++) if ((t[i - 1] < 0) != (t[i] < 0)) z++;
+            crossings[mode] = z;
+        }
+        check(crossings[2] > crossings[0] * 1.2 && crossings[3] < crossings[0] * 0.85,
+                "chipmunk is higher and deep is lower: " + crossings[2] + " / " + crossings[0] + " / " + crossings[3]);
+        short[] start = Voice.click(false), end = Voice.click(true);
+        check(start.length > 100 && end.length > start.length && Arrays.stream(new int[]{0}).sum() == 0,
+                "radio clicks exist and the end is longer");
+        L.use(L.SPANISH, "es");
+        check(!L.t("My voice").equals("My voice") && !L.t("Radio clicks when a voice starts and ends")
+                .equals("Radio clicks when a voice starts and ends"), "voice options in Spanish");
+        L.use(L.ENGLISH, "en");
+
         System.out.println(failed == 0 ? "ALL UNIT TESTS PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

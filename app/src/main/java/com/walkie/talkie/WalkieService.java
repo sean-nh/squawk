@@ -721,12 +721,18 @@ public class WalkieService extends Service {
                 byte[] chunk = playQueue.poll(800, TimeUnit.MILLISECONDS);
                 if (chunk == null || chunk.length == 0) {
                     if (playing) {
+                        boolean over = chunk != null && !muted && !replaying;
+                        boolean clicks = over && radioClicks();
+                        if (clicks) { // the "over" sound, played after the voice
+                            short[] end = Voice.click(true);
+                            track.write(end, 0, end.length);
+                        }
                         track.stop(); // plays out whatever is still buffered
                         playing = false;
                         speaker = null;
                         replaying = false;
                         level = 0;
-                        if (chunk != null && !muted) beep();
+                        if (over && !clicks) beep();
                         duck(false);
                         // Hold more next time if this one stuttered, less if it was smooth.
                         cushion = late ? Math.min(MAX_CUSHION, cushion + 1) : Math.max(MIN_CUSHION, cushion - 1);
@@ -763,6 +769,10 @@ public class WalkieService extends Service {
                 }
                 track.play();
                 playing = true;
+                if (!replaying && radioClicks()) { // the click that opens the channel
+                    short[] open = Voice.click(false);
+                    track.write(open, 0, open.length);
+                }
                 for (byte[] part : head) play(track, part);
                 if (ended) playQueue.offer(new byte[0]);
             }
@@ -794,6 +804,38 @@ public class WalkieService extends Service {
             audio.abandonAudioFocusRequest(focus);
             focus = null;
         }
+    }
+
+    private boolean radioClicks() {
+        return getSharedPreferences("walkie", MODE_PRIVATE).getBoolean("radioClicks", true);
+    }
+
+    /** The "over" sound on your own phone when you let go of the button. */
+    private void ownClick() {
+        new Thread(() -> {
+            AudioTrack t = null;
+            try {
+                short[] pcm = Voice.click(true);
+                t = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                        .setAudioFormat(new AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(RATE)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setBufferSizeInBytes(Math.max(AudioTrack.getMinBufferSize(RATE,
+                                AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT), pcm.length * 2))
+                        .build();
+                t.play();
+                t.write(pcm, 0, pcm.length);
+                Thread.sleep(pcm.length * 1000L / RATE + 120);
+            } catch (RuntimeException | InterruptedException ignored) {
+                // The click is optional.
+            } finally {
+                if (t != null) t.release();
+            }
+        }, "walkie-click").start();
     }
 
     private void beep() throws InterruptedException {
@@ -966,6 +1008,9 @@ public class WalkieService extends Service {
     @SuppressLint("MissingPermission")
     private void recordLoop(int turn) {
         AudioRecord mic = null;
+        SharedPreferences settings = getSharedPreferences("walkie", MODE_PRIVATE);
+        Voice effect = new Voice(settings.getInt("voice", 0));
+        boolean sent = false;
         try {
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             mic = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE,
@@ -980,8 +1025,10 @@ public class WalkieService extends Service {
                     lastHeard = "Connection lost: not everything was sent";
                     break;
                 }
+                effect.apply(pcm, n);
                 for (int i = 0; i < n; i++) out[i] = Protocol.encode(pcm[i]);
                 send(Protocol.AUDIO, out, n);
+                sent = true;
                 level = loudness(out, n);
                 changed();
             }
@@ -990,6 +1037,7 @@ public class WalkieService extends Service {
             setStatus("Microphone unavailable");
         } finally {
             if (mic != null) mic.release();
+            if (sent && radioClicks() && turn == talkTurn) ownClick();
             if (turn == talkTurn) {
                 talking = false;
                 level = 0;

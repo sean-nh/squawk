@@ -410,7 +410,7 @@ public class MainActivity extends Activity {
         CheckBox vibrate = check("Vibrate when someone talks", prefs.getBoolean("vibrate", true));
         vibrate.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("vibrate", on).apply());
         options.addView(vibrate, spaced(4));
-        CheckBox volume = check("Volume-down button talks", prefs.getBoolean("volumeTalk", false));
+        CheckBox volume = check("Volume-down or headset button talks", prefs.getBoolean("volumeTalk", false));
         volume.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("volumeTalk", on).apply());
         options.addView(volume, spaced(4));
         CheckBox easy = check("Simple mode: just the big talk button", simple());
@@ -438,6 +438,20 @@ public class MainActivity extends Activity {
         CheckBox rude = check("Include rude sounds", prefs.getBoolean("rudeSounds", true));
         rude.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("rudeSounds", on).apply());
         options.addView(rude, spaced(4));
+        CheckBox clicks = check("Radio clicks when a voice starts and ends", prefs.getBoolean("radioClicks", true));
+        clicks.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("radioClicks", on).apply());
+        options.addView(clicks, spaced(4));
+        Button voice = button("", false);
+        voice.setTextSize(13);
+        voice.setText(L.t("My voice") + ": " + L.t(Voice.NAMES[prefs.getInt("voice", 0)]));
+        voice.setOnClickListener(v -> {
+            int next = (prefs.getInt("voice", 0) + 1) % Voice.NAMES.length;
+            prefs.edit().putInt("voice", next).apply();
+            voice.setText(L.t("My voice") + ": " + L.t(Voice.NAMES[next]));
+        });
+        options.addView(voice, spaced(8));
+        options.addView(text("Tap to try the next voice. Others hear it when you talk. Your own phone stays normal.",
+                12, Theme.MUTED));
         Button battery = button("Battery settings", false);
         battery.setTextSize(13);
         battery.setOnClickListener(v -> {
@@ -1322,7 +1336,8 @@ public class MainActivity extends Activity {
 
     // Volume-down as a talk key, for use without looking at the screen.
     private boolean volumeTalks(int keyCode) {
-        return keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && service != null && service.isRunning()
+        return (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_HEADSETHOOK)
+                && service != null && service.isRunning()
                 && prefs.getBoolean("volumeTalk", false);
     }
 
@@ -1338,7 +1353,7 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && volumeHeld) {
+        if ((keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_HEADSETHOOK) && volumeHeld) {
             volumeHeld = false;
             release();
             return true;

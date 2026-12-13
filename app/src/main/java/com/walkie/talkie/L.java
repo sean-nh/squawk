@@ -137,7 +137,17 @@ final class L {
 
         // ---- options ----
         p("Vibrate when someone talks", "Vibrar cuando alguien habla");
-        p("Volume-down button talks", "El botón de bajar volumen habla");
+        p("Volume-down or headset button talks", "El botón de bajar volumen o el de los audífonos habla");
+        p("Radio clicks when a voice starts and ends", "Clics de radio cuando empieza y termina una voz");
+        p("My voice", "Mi voz");
+        p("Normal", "Normal");
+        p("Robot", "Robot");
+        p("Chipmunk", "Ardilla");
+        p("Deep voice", "Voz grave");
+        p("Cave echo", "Eco de cueva");
+        p("Old radio", "Radio vieja");
+        p("Tap to try the next voice. Others hear it when you talk. Your own phone stays normal.",
+                "Toca para probar la siguiente voz. Los demás la oyen cuando hablas. Tu teléfono suena normal.");
         p("Tap to start and stop talking", "Tocar para empezar y dejar de hablar");
         p("Boost quiet voices", "Reforzar las voces bajas");
         p("Funny sounds button", "Botón de sonidos graciosos");
