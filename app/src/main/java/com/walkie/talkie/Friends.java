@@ -146,6 +146,14 @@ final class Friends {
         return list.size() > max ? new ArrayList<>(list.subList(0, max)) : list;
     }
 
+    /** "Isaias was last on 2 h ago" for the most recently seen friend who is not on now, or empty if none. */
+    String lastOnLine(Set<String> online, String me, long now) {
+        List<Friend> list = away(online, me, 1);
+        if (list.isEmpty() || list.get(0).seen <= 0) return "";
+        Friend one = list.get(0);
+        return shown(one.name) + " was last on " + ago(now - one.seen);
+    }
+
     static String ago(long ms) {
         long minutes = Math.max(0, ms) / 60_000;
         if (minutes < 1) return "just now";

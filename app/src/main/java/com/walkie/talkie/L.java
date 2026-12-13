@@ -219,6 +219,40 @@ final class L {
         p("Sent, but nobody else is on right now", "Enviado, pero no hay nadie más en línea ahora");
         p("Sent. They will be told you tried", "Enviado. Se les avisará que lo intentaste");
         p("Missed", "Perdidas");
+        // ---- last on, update steps, what's new and check my sound (added with 7.1) ----
+        r("([^\\n]+) was last on ([^\\n]+)", m -> m.group(1) + " estuvo en línea " + translate(m.group(2)));
+        p("Update Squawk", "Actualizar Squawk");
+        p("Download", "Descargar");
+        p("1. Tap Download.", "1. Toca Descargar.");
+        p("2. When it has finished, open the file called Squawk.apk from the notification, or from the Downloads app.",
+                "2. Cuando termine, abre el archivo llamado Squawk.apk desde la notificación o desde la app Descargas.");
+        p("3. If Android asks, allow installs from this browser, then tap Install.",
+                "3. Si Android lo pide, permite instalar desde este navegador y toca Instalar.");
+        p("4. Open Squawk again. Your name, password and friends stay.",
+                "4. Abre Squawk otra vez. Tu nombre, contraseña y amigos se quedan.");
+        r("What's new in (.+)", m -> "Novedades en " + m.group(1));
+        p("• When nobody is on, the screen says when your friends were last on.",
+                "• Cuando no hay nadie, la pantalla dice cuándo estuvieron tus amigos.");
+        p("• Options > Check my sound shows a microphone meter and plays a test tone, so you can see what is wrong.",
+                "• Opciones > Revisar mi sonido muestra un medidor del micrófono y reproduce un tono de prueba, para ver qué falla.");
+        p("• Updating is now a short guide, step by step.", "• Actualizar ahora es una guía corta, paso a paso.");
+        p("• Missed calls and the Seen reply work when both phones are up to date.",
+                "• Las llamadas perdidas y la respuesta Visto funcionan cuando ambos teléfonos están al día.");
+        p("Check my sound", "Revisar mi sonido");
+        p("Play a tone", "Reproducir un tono");
+        p("Say something. The bars should move.", "Di algo. Las barras deberían moverse.");
+        p("Speaker: tap Play a tone. You should hear a beep.", "Altavoz: toca Reproducir un tono. Deberías oír un pitido.");
+        p("I cannot hear anything yet.", "Todavía no oigo nada.");
+        p("Say something.", "Di algo.");
+        p("If the bars stay empty, check that Squawk may use the microphone and that nothing covers it.",
+                "Si las barras siguen vacías, revisa que Squawk pueda usar el micrófono y que nada lo tape.");
+        p("The microphone works, but it is very quiet.", "El micrófono funciona, pero se oye muy bajo.");
+        p("Talk closer to it.", "Habla más cerca.");
+        p("The microphone works.", "El micrófono funciona.");
+        p("Volume is off.", "El volumen está apagado.");
+        p("Turn it up with the volume buttons.", "Súbelo con los botones de volumen.");
+        r("Volume: (\\d+) of (\\d+)", m -> "Volumen: " + m.group(1) + " de " + m.group(2));
+        p("Finish talking first", "Termina de hablar primero");
         r("Seen: (.+) saw you tried to talk", m -> "Visto: " + m.group(1) + " vio que intentaste hablar");
         p("When they see it, a note goes back to you the same way.",
                 "Cuando la ven, te llega una nota de vuelta de la misma manera.");

@@ -533,7 +533,7 @@ public class MainActivity extends Activity {
         }
         Button update = button("Get the latest version", false);
         update.setTextSize(13);
-        update.setOnClickListener(v -> openLatest());
+        update.setOnClickListener(v -> showUpdateSteps());
         options.addView(update, spaced(8));
         CheckBox checkNew = check("Tell me when a newer Squawk is ready", prefs.getBoolean("checkUpdates", true));
         checkNew.setOnCheckedChangeListener((b, on) -> {
@@ -564,6 +564,10 @@ public class MainActivity extends Activity {
                 })
                 .show());
         options.addView(forget, spaced(8));
+        Button soundCheck = button("Check my sound", false);
+        soundCheck.setTextSize(13);
+        soundCheck.setOnClickListener(v -> showSoundCheck());
+        options.addView(soundCheck, spaced(8));
         Button report = button("Send a report", false);
         report.setTextSize(13);
         report.setOnClickListener(v -> askReport());
@@ -883,7 +887,7 @@ public class MainActivity extends Activity {
         upgrade = button("", true);
         upgrade.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13 * fontScale());
         upgrade.setVisibility(View.GONE);
-        upgrade.setOnClickListener(b -> openLatest());
+        upgrade.setOnClickListener(b -> showUpdateSteps());
         upgrade.setOnLongClickListener(b -> { // hold to hide it until the next version
             prefs.edit().putString("hiddenFor", prefs.getString("newest", "")).apply();
             showUpgrade();
@@ -1523,6 +1527,118 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** The steps for putting a new version on, in plain words, before sending anyone to the download. */
+    private void showUpdateSteps() {
+        new Dlg(this)
+                .setTitle("Update Squawk")
+                .setMessage("1. Tap Download.\n"
+                        + "2. When it has finished, open the file called Squawk.apk from the notification, "
+                        + "or from the Downloads app.\n"
+                        + "3. If Android asks, allow installs from this browser, then tap Install.\n"
+                        + "4. Open Squawk again. Your name, password and friends stay.")
+                .setPositiveButton("Download", (d, w) -> openLatest())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ---- what's new ----
+
+    private boolean newsChecked;
+
+    /** After an update, shows what changed, once. A brand new install has just seen the tour instead. */
+    private void maybeShowNews() {
+        if (newsChecked || tourShowing || batteryAsking || isFinishing() || isDestroyed()) return;
+        newsChecked = true;
+        String version = appVersion();
+        String seen = prefs.getString("seenVersion", "");
+        boolean usedBefore = prefs.getBoolean("toured", false);
+        prefs.edit().putString("seenVersion", version).apply();
+        if (!WhatsNew.shouldShow(seen, version, usedBefore)) return;
+        new Dlg(this)
+                .setTitle("What's new in " + version)
+                .setMessage(WhatsNew.notes(version))
+                .setPositiveButton("Got it", null)
+                .show();
+    }
+
+    // ---- check my sound ----
+
+    /** A live microphone meter and a test tone, so it is quick to tell what is wrong. */
+    @SuppressLint("MissingPermission")
+    private void showSoundCheck() {
+        if (recording || (service != null && service.isTalking())) {
+            toast("Finish talking first");
+            return;
+        }
+        if (!hasMic()) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2);
+            toast("Allow the microphone, then try again");
+            return;
+        }
+        AudioManager audio = getSystemService(AudioManager.class);
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        TextView meter = text(SoundCheck.meter(0), 22, Theme.ACCENT);
+        meter.setTypeface(android.graphics.Typeface.MONOSPACE);
+        meter.setPadding(0, dp(6), 0, dp(6));
+        TextView verdict = text("Say something. The bars should move.", 14, Theme.TEXT);
+        TextView volume = text(SoundCheck.volumeLine(audio.getStreamVolume(AudioManager.STREAM_MUSIC),
+                audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)), 13, Theme.MUTED);
+        TextView link = text(service == null ? "Not connected" : service.status(), 13, Theme.MUTED);
+        box.addView(meter);
+        box.addView(verdict);
+        box.addView(text("Speaker: tap Play a tone. You should hear a beep.", 13, Theme.MUTED), spaced(10));
+        box.addView(volume);
+        box.addView(link);
+        recording = true;
+        final boolean[] open = {true};
+        AlertDialog dialog = new Dlg(this)
+                .setTitle("Check my sound")
+                .setView(box)
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Play a tone", null)
+                .setOnDismissListener(d -> open[0] = false)
+                .show();
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            Preview.play(SoundCheck.tone(800, 600));
+            volume.setText(L.t(SoundCheck.volumeLine(audio.getStreamVolume(AudioManager.STREAM_MUSIC),
+                    audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))));
+        });
+        new Thread(() -> {
+            android.media.AudioRecord mic = null;
+            float peak = 0;
+            int pieces = 0;
+            try {
+                int min = android.media.AudioRecord.getMinBufferSize(SoundCheck.RATE,
+                        android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                mic = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        SoundCheck.RATE, android.media.AudioFormat.CHANNEL_IN_MONO,
+                        android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, SoundCheck.RATE));
+                mic.startRecording();
+                short[] pcm = new short[SoundCheck.RATE / 10]; // a tenth of a second at a time
+                while (open[0] && !isDestroyed()) {
+                    int n = mic.read(pcm, 0, pcm.length);
+                    if (n <= 0) break;
+                    float level = SoundCheck.level(pcm, n);
+                    peak = Math.max(peak, level);
+                    pieces++;
+                    String bars = SoundCheck.meter(SoundCheck.bars(level));
+                    float seenPeak = peak;
+                    boolean enough = pieces >= 15; // a second and a half
+                    runOnUiThread(() -> {
+                        meter.setText(bars);
+                        if (enough) verdict.setText(L.t(SoundCheck.verdict(seenPeak)));
+                    });
+                }
+            } catch (RuntimeException e) {
+                runOnUiThread(() -> verdict.setText(L.t("The microphone did not work. Try again")));
+            } finally {
+                if (mic != null) mic.release();
+                runOnUiThread(() -> recording = false);
+            }
+        }, "squawk-soundcheck").start();
+    }
+
     /** Shows the "newer Squawk" button when the last check found a higher version than this one. */
     private void showUpgrade() {
         if (upgrade == null) return;
@@ -1837,7 +1953,7 @@ public class MainActivity extends Activity {
 
     private void showMore() {
         String[] items = {"Replay last message", "Invite a friend", "New password for everyone",
-                "Joke of the day", "Send a report", "Stop and leave", "Turn off Simple mode"};
+                "Joke of the day", "Check my sound", "Send a report", "Stop and leave", "Turn off Simple mode"};
         new Dlg(this)
                 .setTitle("More")
                 .setItems(items, (dialog, which) -> {
@@ -1845,9 +1961,10 @@ public class MainActivity extends Activity {
                     if (which == 1) shareInvite();
                     if (which == 2) askNewPassword();
                     if (which == 3) showJoke((int) today());
-                    if (which == 4) askReport();
-                    if (which == 5) askLeave();
-                    if (which == 6) prefs.edit().putBoolean("simple", false).apply();
+                    if (which == 4) showSoundCheck();
+                    if (which == 5) askReport();
+                    if (which == 6) askLeave();
+                    if (which == 7) prefs.edit().putBoolean("simple", false).apply();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -1950,8 +2067,11 @@ public class MainActivity extends Activity {
         shownRoster = key;
         roster.removeAllViews();
         if (online.isEmpty()) {
+            String lastOn = match.isEmpty() ? "" : friends.lastOnLine(new java.util.HashSet<>(online),
+                    prefs.getString("name", ""), now);
             TextView alone = fixed(match.isEmpty() ? "No one else is on yet"
-                    : "No one else is on yet.\nTap here if you cannot see them.", 13, Theme.MUTED);
+                    : "No one else is on yet." + (lastOn.isEmpty() ? "" : "\n" + lastOn)
+                    + "\nTap here if you cannot see them.", 13, Theme.MUTED);
             alone.setPadding(dp(4), dp(8), dp(4), dp(8));
             alone.setOnClickListener(v -> showLonelyHelp());
             roster.addView(alone);
@@ -2224,6 +2344,7 @@ public class MainActivity extends Activity {
         ticker.postDelayed(tick, 2000);
         applyKeepOn();
         checkForUpdate();
+        ticker.postDelayed(this::maybeShowNews, 1200);
         if (reportSent) {
             reportSent = false;
             // Back from the share sheet: the service connection needs a moment to come back.

@@ -553,6 +553,63 @@ public class UnitTests {
                 && !L.t("Missed").equals("Missed"), "missed-note words in Spanish");
         L.use(L.ENGLISH, "en");
 
+        // 7.1: check my sound, what's new, last on.
+        short[] micSilence = new short[800];
+        short[] micSpeech = new short[800];
+        for (int i = 0; i < micSpeech.length; i++) micSpeech[i] = (short) (3000 * Math.sin(i / 3.0));
+        check(SoundCheck.level(micSilence, 800) == 0 && SoundCheck.level(micSpeech, 800) > 0.1f
+                && SoundCheck.level(micSpeech, 0) == 0 && SoundCheck.level(new short[]{Short.MIN_VALUE}, 1) <= 1f,
+                "sound check: loudness of micSilence, micSpeech and nothing");
+        check(SoundCheck.bars(0) == 0 && SoundCheck.bars(1f) == SoundCheck.BARS && SoundCheck.bars(-1f) == 0
+                && SoundCheck.bars(0.2f) > 0 && SoundCheck.bars(0.2f) < SoundCheck.BARS, "sound check: bars stay within the ten");
+        check(SoundCheck.meter(3).equals("███░░░░░░░") && SoundCheck.meter(0).length() == SoundCheck.BARS
+                && SoundCheck.meter(10).indexOf('░') < 0, "sound check: the meter text");
+        check(SoundCheck.verdict(0).startsWith("I cannot hear anything") && SoundCheck.verdict(0.01f).contains("very quiet")
+                && SoundCheck.verdict(0.2f).equals("The microphone works."), "sound check: what it says about the microphone");
+        check(SoundCheck.volumeLine(0, 15).contains("off") && SoundCheck.volumeLine(5, 15).equals("Volume: 5 of 15"),
+                "sound check: volume line");
+        short[] testBeep = SoundCheck.tone(500, 600);
+        check(testBeep.length == 4000 && testBeep[0] == 0 && testBeep[testBeep.length - 1] == 0 && SoundCheck.level(testBeep, testBeep.length) > 0.1f,
+                "sound check: the test tone is a fading beep");
+        check(!WhatsNew.notes("7.1").isEmpty() && WhatsNew.notes("1.0").isEmpty(), "what's new: notes only for versions that have them");
+        check(WhatsNew.shouldShow("7.0", "7.1", true) && WhatsNew.shouldShow("", "7.1", true)
+                && !WhatsNew.shouldShow("7.1", "7.1", true) && !WhatsNew.shouldShow("", "7.1", false)
+                && !WhatsNew.shouldShow("7.0", "7.2", true), "what's new: shown once, to people who have used Squawk, for versions with notes");
+        Friends lastOn = new Friends();
+        lastOn.seen("Isaias", 1_000_000L);
+        lastOn.seen("Pipi", 2_000_000L);
+        lastOn.seen("Sean", 3_000_000L);
+        check(lastOn.lastOnLine(new java.util.HashSet<>(), "Sean", 2_000_000L + 2 * 3600_000L).equals("Pipi was last on 2 h ago")
+                && lastOn.lastOnLine(new java.util.HashSet<>(java.util.Arrays.asList("Pipi")), "Sean", 2_000_000L + 60_000L)
+                .equals("Isaias was last on 17 min ago")
+                && new Friends().lastOnLine(new java.util.HashSet<>(), "Sean", 5L).isEmpty()
+                && lastOn.lastOnLine(new java.util.HashSet<>(java.util.Arrays.asList("Pipi", "Isaias")), "Sean", 9L).isEmpty(),
+                "last on: the most recent friend who is away, never me, nothing if nobody is away");
+        lastOn.setNick("Pipi", "Abuela");
+        check(lastOn.lastOnLine(new java.util.HashSet<>(), "Sean", 2_000_000L + 60_000L).startsWith("Abuela was last on"),
+                "last on: uses the nickname");
+        L.use(L.SPANISH, "es");
+        check(L.t("Pipi was last on 2 h ago").equals("Pipi estuvo en línea hace 2 h")
+                && L.t("Abuela was last on just now").equals("Abuela estuvo en línea ahora mismo")
+                && L.t("No one else is on yet.\nPipi was last on 3 min ago\nTap here if you cannot see them.")
+                .equals("Todavía no hay nadie más.\nPipi estuvo en línea hace 3 min\nToca aquí si no los ves."),
+                "last on in Spanish, also inside the three-line message");
+        String[] seven1 = {"Update Squawk", "Download", "1. Tap Download.", "Check my sound", "Play a tone",
+                "Say something. The bars should move.", "Speaker: tap Play a tone. You should hear a beep.",
+                "Finish talking first", "What's new in 7.1"};
+        boolean all71 = true;
+        for (String s : seven1) if (L.t(s).equals(s)) { all71 = false; System.out.println("  not translated: " + s); }
+        for (String line : WhatsNew.notes("7.1").split("\n")) if (L.t(line).equals(line)) { all71 = false; System.out.println("  not translated: " + line); }
+        for (String line : "2. When it has finished, open the file called Squawk.apk from the notification, or from the Downloads app.\n3. If Android asks, allow installs from this browser, then tap Install.\n4. Open Squawk again. Your name, password and friends stay.".split("\n")) {
+            if (L.t(line).equals(line)) { all71 = false; System.out.println("  not translated: " + line); }
+        }
+        for (String v : new String[]{SoundCheck.verdict(0), SoundCheck.verdict(0.01f), SoundCheck.verdict(0.3f),
+                SoundCheck.volumeLine(0, 15), SoundCheck.volumeLine(4, 15)}) {
+            if (L.t(v).equals(v)) { all71 = false; System.out.println("  not translated: " + v); }
+        }
+        check(all71 && L.t("Volume: 4 of 15").equals("Volumen: 4 de 15"), "7.1 words in Spanish, every sentence of every message");
+        L.use(L.ENGLISH, "en");
+
         System.out.println(failed == 0 ? "ALL UNIT TESTS PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }
