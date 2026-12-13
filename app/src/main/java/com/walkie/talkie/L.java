@@ -139,6 +139,50 @@ final class L {
         p("Vibrate when someone talks", "Vibrar cuando alguien habla");
         p("Volume-down or headset button talks", "El botón de bajar volumen o el de los audífonos habla");
         p("Radio clicks when a voice starts and ends", "Clics de radio cuando empieza y termina una voz");
+        // ---- 6.8 ----
+        p("New password for everyone", "Contraseña nueva para todos");
+        p("New password", "Contraseña nueva");
+        p("🎲 Random call sign", "🎲 Nombre de radio al azar");
+        p("Quiet hours", "Horas de silencio");
+        p("Off", "Apagado");
+        p("10 pm to 7 am", "10 pm a 7 am");
+        p("9 pm to 8 am", "9 pm a 8 am");
+        p("11 pm to 6 am", "11 pm a 6 am");
+        p("Quiet hours: voices from others are kept for Replay and nothing buzzes.",
+                "Horas de silencio: las voces de otros se guardan para Repetir y nada vibra.");
+        p("Quiet hours: tap Replay to catch up", "Horas de silencio: toca Repetir para ponerte al día");
+        p("Quiet hours: tap More, then Replay, to hear", "Horas de silencio: toca Más y luego Repetir para oír");
+        p("Tell me when a newer Squawk is ready", "Avísame cuando haya un Squawk más nuevo");
+        r("Squawk (.+) is ready: tap to get it", m -> "Squawk " + m.group(1) + " está listo: toca para obtenerlo");
+        p("Joke of the day", "Chiste del día");
+        p("Another one", "Otro");
+        p("Close", "Cerrar");
+        p("🎙 My clips...", "🎙 Mis clips...");
+        p("My clips", "Mis clips");
+        r("▶ Clip (\\d+)", m -> "▶ Clip " + m.group(1));
+        p("● Record a new clip (3 seconds)", "● Grabar un clip nuevo (3 segundos)");
+        p("Clips are full: delete some to record more", "Los clips están llenos: borra alguno para grabar más");
+        p("Clips are full: delete some first", "Los clips están llenos: borra alguno primero");
+        p("Delete my clips", "Borrar mis clips");
+        p("Delete all your clips?", "¿Borrar todos tus clips?");
+        p("They are only on this phone. This cannot be undone.", "Solo están en este teléfono. No se puede deshacer.");
+        p("Clips deleted", "Clips borrados");
+        p("Recording...", "Grabando...");
+        p("Say something fun. It stops by itself after 3 seconds.", "Di algo divertido. Se detiene solo a los 3 segundos.");
+        p("Allow the microphone, then try again", "Permite el micrófono y vuelve a intentarlo");
+        p("The microphone did not work. Try again", "El micrófono no funcionó. Inténtalo otra vez");
+        p("That was too quiet. Try again, closer to the microphone", "Se oyó muy bajito. Inténtalo otra vez, más cerca del micrófono");
+        p("Could not save: clips are full", "No se pudo guardar: los clips están llenos");
+        r("Saved as Clip (\\d+)", m -> "Guardado como Clip " + m.group(1));
+        p("Sent, but nobody else is on right now", "Enviado, pero no hay nadie más en línea ahora");
+        p("Sent. 1 other person is on", "Enviado. 1 persona más está en línea");
+        r("Sent\\. (\\d+) other people are on", m -> "Enviado. " + m.group(1) + " personas más están en línea");
+        p("My clips are kept only on this phone, and sent only when you tap one.",
+                "Mis clips se guardan solo en este teléfono y se envían solo cuando tocas uno.");
+        p("Squawk asks GitHub now and then which version is newest.",
+                "Squawk le pregunta a GitHub de vez en cuando cuál es la versión más nueva.");
+        p("Nothing about you is sent.", "No se envía nada sobre ti.");
+        p("You can turn it off in Options.", "Puedes apagarlo en Opciones.");
         p("My voice", "Mi voz");
         p("Normal", "Normal");
         p("Robot", "Robot");

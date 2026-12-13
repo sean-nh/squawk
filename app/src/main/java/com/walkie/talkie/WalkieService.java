@@ -41,7 +41,9 @@ import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 
 import java.security.SecureRandom;
 import java.text.DateFormat;
+import java.io.File;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -51,6 +53,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /** Holds the relay connection so messages still arrive with the screen off. */
 public class WalkieService extends Service {
@@ -318,6 +321,19 @@ public class WalkieService extends Service {
 
     long talkingSeconds() {
         return (SystemClock.elapsedRealtime() - talkStarted) / 1000;
+    }
+
+    /** True during the quiet hours chosen in Options: voices are kept for Replay and nothing buzzes. */
+    boolean isQuiet() {
+        int choice = getSharedPreferences("walkie", MODE_PRIVATE).getInt("quiet", 0);
+        return Quiet.isQuiet(choice, Calendar.getInstance().get(Calendar.HOUR_OF_DAY));
+    }
+
+    /** Tells the sender how many others were on when the message went out. */
+    private void noteSent() {
+        int others = online().size();
+        lastHeard = others == 0 ? "Sent, but nobody else is on right now"
+                : others == 1 ? "Sent. 1 other person is on" : "Sent. " + others + " other people are on";
     }
 
     List<String> online() {
@@ -685,7 +701,7 @@ public class WalkieService extends Service {
     private void buzz() {
         Vibrator vibrator = getSystemService(Vibrator.class);
         if (!getSharedPreferences("walkie", MODE_PRIVATE).getBoolean("vibrate", true)
-                || vibrator == null || !vibrator.hasVibrator() || inCall()) {
+                || vibrator == null || !vibrator.hasVibrator() || inCall() || isQuiet()) {
             return;
         }
         VibrationEffect effect = VibrationEffect.createWaveform(new long[]{0, 70, 90, 70}, -1);
@@ -746,7 +762,7 @@ public class WalkieService extends Service {
                     }
                     continue;
                 }
-                if (!replaying && (muted || inCall())) continue; // kept for replay
+                if (!replaying && (muted || inCall() || isQuiet())) continue; // kept for replay
                 if (playing) {
                     late |= SystemClock.elapsedRealtime() - asked > 450;
                     play(track, chunk);
@@ -894,6 +910,18 @@ public class WalkieService extends Service {
 
     /** Sends one of the funny sounds as if spoken, and plays it here so the sender hears it too. */
     void sendSound(int which) {
+        sendFrom(() -> Sounds.make(which));
+    }
+
+    /** Sends one of "My clips" the same way, so the others hear it as a voice. */
+    void sendClip(int slot) {
+        sendFrom(() -> {
+            short[] clip = new Clips(new File(getFilesDir(), "clips")).load(slot);
+            return clip == null ? new short[0] : clip;
+        });
+    }
+
+    private void sendFrom(Supplier<short[]> source) {
         if (talking || !isConnected()) return;
         if (inCall()) {
             lastHeard = "You are on a phone call";
@@ -913,7 +941,8 @@ public class WalkieService extends Service {
         recorder = new Thread(() -> {
             try {
                 if (previous != null) previous.join(1000);
-                short[] pcm = Sounds.make(which);
+                short[] pcm = source.get();
+                if (pcm.length == 0) return;
                 for (int from = 0; from < pcm.length && talking && turn == talkTurn; from += CHUNK) {
                     int n = Math.min(CHUNK, pcm.length - from);
                     byte[] out = new byte[n];
@@ -926,6 +955,7 @@ public class WalkieService extends Service {
                 }
                 send(Protocol.END, null, 0);
                 playQueue.offer(new byte[0]);
+                if (turn == talkTurn) noteSent();
             } catch (InterruptedException ignored) {
                 // Disconnecting.
             } finally {
@@ -1037,6 +1067,7 @@ public class WalkieService extends Service {
             setStatus("Microphone unavailable");
         } finally {
             if (mic != null) mic.release();
+            if (sent && turn == talkTurn) noteSent();
             if (sent && radioClicks() && turn == talkTurn) ownClick();
             if (turn == talkTurn) {
                 talking = false;

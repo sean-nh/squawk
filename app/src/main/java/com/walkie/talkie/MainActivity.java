@@ -106,6 +106,9 @@ public class MainActivity extends Activity {
     private Button sounds;
     private Button whereAmI;
     private Button found;
+    private Button upgrade;
+    private boolean recording;
+    private static long updateTried;
     private CancellationSignal looking;
     private Boolean shownMuted;
     private Friends friends;
@@ -364,7 +367,12 @@ public class MainActivity extends Activity {
         form.addView(new HeroView(this), new LinearLayout.LayoutParams(-1, dp(86)));
 
         // What everyone needs: a name and one password.
-        field(card(form, "YOU"), "name");
+        LinearLayout you = card(form, "YOU");
+        field(you, "name");
+        Button dice = button("🎲 Random call sign", false);
+        dice.setTextSize(13);
+        dice.setOnClickListener(v -> inputs.get("name").setText(CallSign.make(new java.util.Random(), L.isSpanish())));
+        you.addView(dice, spaced(8));
 
         LinearLayout secret = card(form, "PASSWORD");
         TextView label = field(secret, "passphrase");
@@ -452,6 +460,17 @@ public class MainActivity extends Activity {
         options.addView(voice, spaced(8));
         options.addView(text("Tap to try the next voice. Others hear it when you talk. Your own phone stays normal.",
                 12, Theme.MUTED));
+        Button quiet = button("", false);
+        quiet.setTextSize(13);
+        quiet.setText(L.t("Quiet hours") + ": " + L.t(Quiet.label(prefs.getInt("quiet", 0))));
+        quiet.setOnClickListener(v -> {
+            int next = (prefs.getInt("quiet", 0) + 1) % Quiet.CHOICES;
+            prefs.edit().putInt("quiet", next).apply();
+            quiet.setText(L.t("Quiet hours") + ": " + L.t(Quiet.label(next)));
+        });
+        options.addView(quiet, spaced(8));
+        options.addView(text("Quiet hours: voices from others are kept for Replay and nothing buzzes.",
+                12, Theme.MUTED));
         Button battery = button("Battery settings", false);
         battery.setTextSize(13);
         battery.setOnClickListener(v -> {
@@ -503,14 +522,19 @@ public class MainActivity extends Activity {
         }
         Button update = button("Get the latest version", false);
         update.setTextSize(13);
-        update.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(APP_LINK)));
-            } catch (ActivityNotFoundException e) {
-                toast("Install a web browser to get the latest version");
-            }
-        });
+        update.setOnClickListener(v -> openLatest());
         options.addView(update, spaced(8));
+        CheckBox checkNew = check("Tell me when a newer Squawk is ready", prefs.getBoolean("checkUpdates", true));
+        checkNew.setOnCheckedChangeListener((b, on) -> {
+            prefs.edit().putBoolean("checkUpdates", on).apply();
+            if (on) checkForUpdate();
+            showUpgrade();
+        });
+        options.addView(checkNew, spaced(4));
+        Button joke = button("Joke of the day", false);
+        joke.setTextSize(13);
+        joke.setOnClickListener(v -> showJoke((int) today()));
+        options.addView(joke, spaced(8));
         Button privacy = button("Privacy", false);
         privacy.setTextSize(13);
         privacy.setOnClickListener(v -> showPrivacy());
@@ -845,6 +869,10 @@ public class MainActivity extends Activity {
         found.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13 * fontScale());
         found.setVisibility(View.GONE);
         found.setOnClickListener(b -> pickPlace());
+        upgrade = button("", true);
+        upgrade.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13 * fontScale());
+        upgrade.setVisibility(View.GONE);
+        upgrade.setOnClickListener(b -> openLatest());
 
         LinearLayout reactions = buildReactions(compact ? 36 : 46);
         reactionRow = reactions;
@@ -871,6 +899,7 @@ public class MainActivity extends Activity {
             v.addView(panel, new LinearLayout.LayoutParams(-1, -2));
             v.addView(people, spaced(8));
             v.addView(found, spaced(6));
+            v.addView(upgrade, spaced(6));
             v.addView(callout, new LinearLayout.LayoutParams(-1, -2));
             v.addView(talk, new LinearLayout.LayoutParams(-1, 0, 1));
             LinearLayout.LayoutParams above = new LinearLayout.LayoutParams(-1, -2);
@@ -888,6 +917,7 @@ public class MainActivity extends Activity {
         info.addView(panel, new LinearLayout.LayoutParams(-1, -2));
         info.addView(people, spaced(8));
         info.addView(found, spaced(6));
+        info.addView(upgrade, spaced(6));
         info.addView(callout, new LinearLayout.LayoutParams(-1, -2));
         info.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         info.addView(bar, spaced(8));
@@ -1220,7 +1250,9 @@ public class MainActivity extends Activity {
                         + "few messages stay in memory until you leave.\n\nThe call signs you meet, the pictures you "
                         + "give them and the channels you save are kept on this phone only. Options > Forget the "
                         + "people I have met clears the list.\n\nA report is sent only when you tap Send a "
-                        + "report and pick where it goes.\n\nAnyone with the password can listen, talk "
+                        + "report and pick where it goes.\n\nMy clips are kept only on this phone, and sent "
+                        + "only when you tap one.\n\nSquawk asks GitHub now and then which version is newest. "
+                        + "Nothing about you is sent. You can turn it off in Options.\n\nAnyone with the password can listen, talk "
                         + "and use any name. Share it only with people you trust.")
                 .setPositiveButton("OK", null)
                 .show();
@@ -1252,13 +1284,184 @@ public class MainActivity extends Activity {
 
     private void pickSound() {
         int count = prefs.getBoolean("rudeSounds", true) ? Sounds.NAMES.length : Sounds.FIRST_RUDE;
+        String[] items = new String[count + 1];
+        items[0] = "🎙 My clips...";
+        System.arraycopy(Sounds.NAMES, 0, items, 1, count);
         new Dlg(this)
                 .setTitle("Send a sound to everyone")
-                .setItems(Arrays.copyOf(Sounds.NAMES, count), (dialog, which) -> {
-                    if (service != null) service.sendSound(which);
+                .setItems(items, (dialog, which) -> {
+                    if (which == 0) {
+                        showClips();
+                    } else if (service != null) {
+                        service.sendSound(which - 1);
+                    }
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    // ---- my clips ----
+
+    private Clips clips() {
+        return new Clips(new java.io.File(getFilesDir(), "clips"));
+    }
+
+    private void showClips() {
+        Clips clips = clips();
+        List<Integer> slots = clips.slots();
+        List<String> items = new ArrayList<>();
+        for (int slot : slots) items.add("▶ Clip " + slot);
+        items.add(slots.size() >= Clips.MAX ? "Clips are full: delete some to record more" : "● Record a new clip (3 seconds)");
+        if (!slots.isEmpty()) items.add("Delete my clips");
+        new Dlg(this)
+                .setTitle("My clips")
+                .setItems(items.toArray(new String[0]), (dialog, which) -> {
+                    if (which < slots.size()) {
+                        if (service != null) service.sendClip(slots.get(which));
+                    } else if (which == slots.size()) {
+                        if (slots.size() >= Clips.MAX) {
+                            toast("Clips are full: delete some first");
+                        } else {
+                            recordClip();
+                        }
+                    } else {
+                        new Dlg(this)
+                                .setTitle("Delete all your clips?")
+                                .setMessage("They are only on this phone. This cannot be undone.")
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Delete", (d, w) -> {
+                                    clips().deleteAll();
+                                    toast("Clips deleted");
+                                })
+                                .show();
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    /** Records three seconds from the microphone and keeps it as a clip. */
+    @SuppressLint("MissingPermission")
+    private void recordClip() {
+        if (!hasMic()) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2);
+            toast("Allow the microphone, then try again");
+            return;
+        }
+        if (recording || (service != null && service.isTalking())) return;
+        recording = true;
+        AlertDialog box = new Dlg(this)
+                .setTitle("Recording...")
+                .setMessage("Say something fun. It stops by itself after 3 seconds.")
+                .setCancelable(false)
+                .show();
+        new Thread(() -> {
+            short[] pcm = new short[Clips.SECONDS * Clips.RATE];
+            int got = 0;
+            android.media.AudioRecord mic = null;
+            try {
+                int min = android.media.AudioRecord.getMinBufferSize(Clips.RATE,
+                        android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                mic = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        Clips.RATE, android.media.AudioFormat.CHANNEL_IN_MONO,
+                        android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, Clips.RATE));
+                mic.startRecording();
+                while (got < pcm.length) {
+                    int n = mic.read(pcm, got, pcm.length - got);
+                    if (n <= 0) break;
+                    got += n;
+                }
+            } catch (RuntimeException e) {
+                got = 0;
+            } finally {
+                if (mic != null) mic.release();
+            }
+            int length = got;
+            runOnUiThread(() -> {
+                recording = false;
+                if (!isDestroyed()) box.dismiss();
+                if (length < Clips.RATE / 2) {
+                    toast("The microphone did not work. Try again");
+                    return;
+                }
+                int slot = clips().save(pcm, length);
+                if (slot == Clips.SILENT) {
+                    toast("That was too quiet. Try again, closer to the microphone");
+                } else if (slot == Clips.FULL) {
+                    toast("Could not save: clips are full");
+                } else {
+                    toast("Saved as Clip " + slot);
+                }
+            });
+        }, "squawk-clip").start();
+    }
+
+    // ---- jokes ----
+
+    private void showJoke(int number) {
+        new Dlg(this)
+                .setTitle("Joke of the day")
+                .setMessage(Jokes.get(number, L.isSpanish()))
+                .setPositiveButton("Another one", (d, w) -> showJoke(new java.util.Random().nextInt(1000)))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    // ---- newer version ----
+
+    private void openLatest() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(APP_LINK)));
+        } catch (ActivityNotFoundException e) {
+            toast("Install a web browser to get the latest version");
+        }
+    }
+
+    /** Shows the "newer Squawk" button when the last check found a higher version than this one. */
+    private void showUpgrade() {
+        if (upgrade == null) return;
+        String newest = prefs.getString("newest", "");
+        boolean show = prefs.getBoolean("checkUpdates", true) && Update.isNewer(newest, appVersion());
+        upgrade.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) upgrade.setText(L.t("Squawk " + newest + " is ready: tap to get it"));
+    }
+
+    /** Asks GitHub which release is newest, at most every twelve hours. Nothing about you is sent. */
+    private void checkForUpdate() {
+        long now = System.currentTimeMillis();
+        if (!prefs.getBoolean("checkUpdates", true) || now - updateTried < 10 * 60 * 1000L
+                || now - prefs.getLong("updateChecked", 0) < 12 * 3600 * 1000L) {
+            return;
+        }
+        updateTried = now;
+        new Thread(() -> {
+            java.net.HttpURLConnection c = null;
+            try {
+                c = (java.net.HttpURLConnection) new java.net.URL(
+                        "https://api.github.com/repos/sean-nh/squawk/releases/latest").openConnection();
+                c.setConnectTimeout(6000);
+                c.setReadTimeout(6000);
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                c.setRequestProperty("User-Agent", "Squawk");
+                if (c.getResponseCode() != 200) return;
+                java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+                try (java.io.InputStream in = c.getInputStream()) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) > 0 && body.size() < 200_000) body.write(buf, 0, n);
+                }
+                String latest = Update.latest(body.toString("UTF-8"));
+                if (latest.isEmpty()) return;
+                prefs.edit().putString("newest", latest).putLong("updateChecked", System.currentTimeMillis()).apply();
+                runOnUiThread(() -> {
+                    if (!isDestroyed()) showUpgrade();
+                });
+            } catch (java.io.IOException | RuntimeException ignored) {
+                // No internet right now: try again later.
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }, "squawk-update").start();
     }
 
     /** Text that grows with the system font setting only so far, so the radio keeps its shape. */
@@ -1390,6 +1593,8 @@ public class MainActivity extends Activity {
         boolean muted = service.isMuted();
         if (muted) {
             heard = simple() ? "Muted: tap Mute to hear again" : "Muted: tap Replay to catch up";
+        } else if (service.isQuiet() && (heard.isEmpty() || heard.startsWith("Last heard"))) {
+            heard = simple() ? "Quiet hours: tap More, then Replay, to hear" : "Quiet hours: tap Replay to catch up";
         } else if (getSystemService(AudioManager.class).getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
             heard = "Media volume is off: turn it up";
         }
@@ -1404,6 +1609,7 @@ public class MainActivity extends Activity {
         last.setText(L.t(heard.isEmpty() ? (connected ? idle : "") : heard));
         last.setTextColor(muted || heard.startsWith("Media volume") ? Theme.RED : Theme.MUTED);
         showMute(muted);
+        showUpgrade();
         List<String> online = service.online();
         if (connected && !online.isEmpty()) bumpStreak();
         count.setText(connected ? L.t((online.size() + 1) + " ON") : "");
@@ -1501,16 +1707,17 @@ public class MainActivity extends Activity {
 
     private void showMore() {
         String[] items = {"Replay last message", "Invite a friend", "New password for everyone",
-                "Send a report", "Stop and leave", "Turn off Simple mode"};
+                "Joke of the day", "Send a report", "Stop and leave", "Turn off Simple mode"};
         new Dlg(this)
                 .setTitle("More")
                 .setItems(items, (dialog, which) -> {
                     if (which == 0 && service != null) service.replay(0);
                     if (which == 1) shareInvite();
                     if (which == 2) askNewPassword();
-                    if (which == 3) askReport();
-                    if (which == 4) askLeave();
-                    if (which == 5) prefs.edit().putBoolean("simple", false).apply();
+                    if (which == 3) showJoke((int) today());
+                    if (which == 4) askReport();
+                    if (which == 5) askLeave();
+                    if (which == 6) prefs.edit().putBoolean("simple", false).apply();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -1885,6 +2092,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         ticker.postDelayed(tick, 2000);
+        checkForUpdate();
         if (reportSent) {
             reportSent = false;
             // Back from the share sheet: the service connection needs a moment to come back.

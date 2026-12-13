@@ -367,6 +367,82 @@ public class UnitTests {
                 .equals("Radio clicks when a voice starts and ends"), "voice options in Spanish");
         L.use(L.ENGLISH, "en");
 
+        // ---- 6.8: call signs, quiet hours, update check, jokes, clips ----
+        Random dice = new Random(1);
+        boolean namesFine = true;
+        for (int i = 0; i < 4000; i++) {
+            for (boolean es : new boolean[]{false, true}) {
+                String n = CallSign.make(dice, es);
+                if (n.isEmpty() || n.length() > 20 || !n.contains(" ") || !Safety.cleanName(n).equals(n)) namesFine = false;
+            }
+        }
+        check(namesFine, "call signs are 1 to 20 characters, two words, and survive cleaning");
+        check(!CallSign.make(new Random(2), false).equals(CallSign.make(new Random(3), false))
+                || !CallSign.make(new Random(4), false).equals(CallSign.make(new Random(5), false)), "call signs vary");
+
+        check(Quiet.isQuiet(1, 22) && Quiet.isQuiet(1, 23) && Quiet.isQuiet(1, 0) && Quiet.isQuiet(1, 6)
+                && !Quiet.isQuiet(1, 7) && !Quiet.isQuiet(1, 12) && !Quiet.isQuiet(1, 21), "quiet hours 10 pm to 7 am");
+        check(Quiet.isQuiet(2, 21) && Quiet.isQuiet(2, 7) && !Quiet.isQuiet(2, 8) && !Quiet.isQuiet(2, 20), "quiet hours 9 pm to 8 am");
+        check(Quiet.isQuiet(3, 23) && Quiet.isQuiet(3, 5) && !Quiet.isQuiet(3, 6) && !Quiet.isQuiet(3, 22), "quiet hours 11 pm to 6 am");
+        boolean offIsOff = true;
+        for (int h = 0; h < 24; h++) if (Quiet.isQuiet(0, h) || Quiet.isQuiet(-1, h) || Quiet.isQuiet(9, h)) offIsOff = false;
+        check(offIsOff && !Quiet.isQuiet(1, 24) && !Quiet.isQuiet(1, -1), "quiet hours off and bad values never go quiet");
+        check(Quiet.label(0).equals("Off") && Quiet.label(1).equals("10 pm to 7 am") && Quiet.label(7).equals("Off"), "quiet hour names");
+
+        check(Update.latest("{\"url\":\"x\",\"tag_name\":\"v6.9\",\"name\":\"Squawk 6.9\"}").equals("6.9"), "update: reads the tag");
+        check(Update.latest("{\"tag_name\": \"7.0.1\"}").equals("7.0.1") && Update.latest("{}").isEmpty()
+                && Update.latest(null).isEmpty() && Update.latest("{\"tag_name\":\"nightly\"}").isEmpty(), "update: odd answers mean none");
+        check(Update.isNewer("6.9", "6.8") && Update.isNewer("6.10", "6.9") && Update.isNewer("7.0", "6.99")
+                && !Update.isNewer("6.8", "6.8") && !Update.isNewer("6.7", "6.8") && !Update.isNewer("6.8.0", "6.8")
+                && Update.isNewer("6.8.1", "6.8") && !Update.isNewer("", "6.8") && !Update.isNewer("6.9", "")
+                && !Update.isNewer("x", "6.8") && !Update.isNewer("6.9", "x"), "update: version order");
+
+        check(Jokes.count(false) >= 15 && Jokes.count(true) >= 12, "enough jokes");
+        boolean jokesFine = true;
+        for (boolean es : new boolean[]{false, true}) {
+            for (int i = -3; i < 60; i++) {
+                String j = Jokes.get(i, es);
+                if (j == null || j.length() < 20 || !j.contains("\n")) jokesFine = false;
+            }
+        }
+        check(jokesFine && Jokes.get(0, false).equals(Jokes.get(Jokes.count(false), false)), "jokes wrap and each has a punchline");
+
+        java.io.File clipDir = java.nio.file.Files.createTempDirectory("clips").toFile();
+        Clips clips = new Clips(clipDir);
+        short[] hum = new short[24000];
+        for (int i = 0; i < hum.length; i++) hum[i] = (short) (3000 * Math.sin(2 * Math.PI * 300 * i / 8000.0));
+        check(clips.slots().isEmpty(), "clips start empty");
+        check(clips.save(hum, hum.length) == 1 && clips.save(hum, 12000) == 2, "clips save into the first free slots");
+        short[] clipBack = clips.load(1);
+        long clipLoud = 0;
+        for (short s : clipBack) clipLoud += Math.abs(s);
+        check(clipBack != null && clipBack.length == 24000 && clipLoud / clipBack.length > 3000, "a quiet clip is turned up");
+        check(clips.load(2).length == 12000 && clips.load(3) == null && clips.load(0) == null && clips.load(99) == null,
+                "clip lengths and missing slots");
+        clips.delete(1);
+        check(clips.slots().size() == 1 && clips.save(hum, 100) == 1, "a deleted slot is reused");
+        for (int i = 0; i < 4; i++) clips.save(hum, 8000);
+        check(clips.slots().size() == Clips.MAX && clips.save(hum, 8000) == Clips.FULL, "clips stop at six");
+        check(new Clips(java.nio.file.Files.createTempDirectory("c2").toFile()).save(new short[8000], 8000) == Clips.SILENT,
+                "silence is not kept");
+        check(new Clips(java.nio.file.Files.createTempDirectory("c3").toFile()).save(hum, 99999) == 1, "long input is cut to 3 seconds");
+        java.nio.file.Files.write(new java.io.File(clipDir, "clip3.u8").toPath(), new byte[50000]);
+        check(clips.load(3) == null, "a damaged oversized clip is ignored");
+        clips.deleteAll();
+        check(clips.slots().isEmpty(), "delete all clips");
+
+        L.use(L.SPANISH, "es");
+        String[] fresh = {"Quiet hours", "Joke of the day", "Another one", "My clips", "Delete my clips", "Clips deleted",
+                "Recording...", "Tell me when a newer Squawk is ready", "Sent, but nobody else is on right now",
+                "Sent. 1 other person is on", "🎲 Random call sign", "Off", "Nothing about you is sent."};
+        boolean allSpanish = true;
+        for (String s : fresh) if (L.t(s).equals(s) && !s.equals("Off")) allSpanish = false;
+        check(allSpanish && L.t("Off").equals("Apagado"), "6.8 words in Spanish");
+        check(L.t("Sent. 3 other people are on").equals("Enviado. 3 personas más están en línea")
+                && L.t("Saved as Clip 4").equals("Guardado como Clip 4")
+                && L.t("Squawk 6.9 is ready: tap to get it").contains("6.9 está listo"), "6.8 numbered phrases in Spanish");
+        L.use(L.ENGLISH, "en");
+
         System.out.println(failed == 0 ? "ALL UNIT TESTS PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }
