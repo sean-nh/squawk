@@ -108,6 +108,8 @@ public class MainActivity extends Activity {
     private Button found;
     private Button upgrade;
     private boolean recording;
+    private boolean batteryAsking;
+    private boolean tourShowing;
     private static long updateTried;
     private CancellationSignal looking;
     private Boolean shownMuted;
@@ -1148,6 +1150,7 @@ public class MainActivity extends Activity {
     /** Shown once, the first time someone connects. */
     private void showTour() {
         prefs.edit().putBoolean("toured", true).apply();
+        tourShowing = true;
         new Dlg(this)
                 .setTitle("You are on the air")
                 .setMessage("Hold the big button and talk. Let go to send. Everyone with the same channel code "
@@ -1155,6 +1158,46 @@ public class MainActivity extends Activity {
                         + "are below the button.\nLeave disconnects.\n\nIf something looks wrong, tap the small "
                         + "status line to send a report.")
                 .setPositiveButton("Got it", null)
+                .setOnDismissListener(d -> {
+                    tourShowing = false;
+                    askBattery(); // the next thing, once this is out of the way
+                })
+                .show();
+    }
+
+    /**
+     * Android stops background apps from using the network when the screen has been off for a while,
+     * so messages would stop arriving. This asks once, with one tap, to let Squawk keep running.
+     */
+    private void askBattery() {
+        if (batteryAsking || prefs.getBoolean("batteryAsked", false) || isFinishing() || isDestroyed()) return;
+        PowerManager power = getSystemService(PowerManager.class);
+        if (power == null || power.isIgnoringBatteryOptimizations(getPackageName())) {
+            prefs.edit().putBoolean("batteryAsked", true).apply();
+            return;
+        }
+        batteryAsking = true;
+        new Dlg(this)
+                .setTitle("Keep Squawk listening")
+                .setMessage("To hear your friends while the screen is off, allow Squawk to run in the background. "
+                        + "Tap Continue, then Allow.")
+                .setNegativeButton("Not now", null)
+                .setPositiveButton("Continue", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (ActivityNotFoundException | SecurityException e) {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                        } catch (ActivityNotFoundException ignored) {
+                            toast("Open Settings > Apps > Squawk > Battery");
+                        }
+                    }
+                })
+                .setOnDismissListener(d -> {
+                    batteryAsking = false;
+                    prefs.edit().putBoolean("batteryAsked", true).apply(); // only ever asked once
+                })
                 .show();
     }
 
@@ -1647,7 +1690,11 @@ public class MainActivity extends Activity {
         if (!service.isRunning()) return;
 
         boolean connected = service.isConnected();
-        if (connected && !prefs.getBoolean("toured", false)) showTour();
+        if (connected && !prefs.getBoolean("toured", false)) {
+            showTour();
+        } else if (connected && !tourShowing) {
+            askBattery();
+        }
         status.setText(L.t(service.status()));
         channel.setText(prefs.getString("channel", "").toUpperCase(Locale.getDefault()));
         String heard = service.lastHeard();

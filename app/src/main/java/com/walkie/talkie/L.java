@@ -168,6 +168,11 @@ final class L {
         p("A name, e.g. Big laugh", "Un nombre, ej. Gran risa");
         p("Skip", "Omitir");
         p("Listen", "Escuchar");
+        p("Keep Squawk listening", "Mantén a Squawk escuchando");
+        p("To hear your friends while the screen is off, allow Squawk to run in the background.",
+                "Para oír a tus amigos con la pantalla apagada, permite que Squawk funcione en segundo plano.");
+        p("Tap Continue, then Allow.", "Toca Continuar y luego Permitir.");
+        p("Continue", "Continuar");
         p("Stop by itself if I forget to tap again", "Parar solo si me olvido de tocar otra vez");
         p("Stopped by itself because it was quiet", "Se detuvo solo porque había silencio");
         p("Delete clips...", "Borrar clips...");
