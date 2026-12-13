@@ -79,8 +79,9 @@ To lock someone out, pick a new family password, update the relay login, and tel
   with the screen off. **Keep the screen on** is an Options choice for a phone propped on a table.
 - **Missed calls.** If you talk when nobody else is connected, Squawk leaves a small encrypted note on the
   relay. The next person to connect gets a notification ("Missed: Isaias tried to talk at 3:12 PM") and a
-  line on the radio screen. Both phones need 6.9 or newer, and the phone must open Squawk to find the
-  note: an app that is closed cannot be reached.
+  line on the radio screen. Once they have it on screen, you get "Seen: Isaias saw you tried to talk" back.
+  Both phones need 7.0 or newer (6.9 can leave and receive notes but not send the reply), and the phone must open Squawk to find the note: an app that is closed
+  cannot be reached.
 - The invite page switches to Spanish on Spanish phones.
 - **Radio clicks** play when a voice starts and ends. **Volume-down or the headset button** can talk.
 - **Joke of the day**, a **random call sign** button, a day streak, and a banner when a newer Squawk is ready.

@@ -219,6 +219,9 @@ final class L {
         p("Sent, but nobody else is on right now", "Enviado, pero no hay nadie más en línea ahora");
         p("Sent. They will be told you tried", "Enviado. Se les avisará que lo intentaste");
         p("Missed", "Perdidas");
+        r("Seen: (.+) saw you tried to talk", m -> "Visto: " + m.group(1) + " vio que intentaste hablar");
+        p("When they see it, a note goes back to you the same way.",
+                "Cuando la ven, te llega una nota de vuelta de la misma manera.");
         r("Missed: (.+) tried to talk at (.*)", m -> "Perdido: " + m.group(1) + " intentó hablar a las " + m.group(2));
         r("Missed: (.+) tried to talk on (.*)", m -> "Perdido: " + m.group(1) + " intentó hablar el " + m.group(2));
         p("Sent. 1 other person is on", "Enviado. 1 persona más está en línea");

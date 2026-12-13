@@ -1312,7 +1312,8 @@ public class MainActivity extends Activity {
                         + "report and pick where it goes.\n\nMy clips are kept only on this phone, and sent "
                         + "only when you tap one.\n\nIf you talk when nobody else is on, a small encrypted note "
                         + "that you tried is left on the relay, so the next person to connect can be told. "
-                        + "The relay cannot read it, and the next note replaces it.\n\nSquawk asks GitHub now and then which version is newest. "
+                        + "The relay cannot read it, and the next note replaces it. When they see it, a note goes "
+                        + "back to you the same way.\n\nSquawk asks GitHub now and then which version is newest. "
                         + "Nothing about you is sent. You can turn it off in Options.\n\nAnyone with the password can listen, talk "
                         + "and use any name. Share it only with people you trust.")
                 .setPositiveButton("OK", null)

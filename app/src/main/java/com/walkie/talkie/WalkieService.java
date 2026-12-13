@@ -187,6 +187,11 @@ public class WalkieService extends Service {
 
     void setListener(Listener l) {
         listener = l;
+        if (l != null && pendingSeen != 0) { // the screen is open now: the missed call has been seen
+            long call = pendingSeen;
+            pendingSeen = 0;
+            tellSeen(call);
+        }
         changed();
     }
 
@@ -446,6 +451,7 @@ public class WalkieService extends Service {
                     if (client != c) return;
                     Protocol pr = protocol;
                     if (pr != null && topic.equals(pr.missedTopic)) receiveMissed(message);
+                    else if (pr != null && topic.equals(pr.seenTopic)) receiveSeen(message);
                     else receive(message.getPayload());
                 }
 
@@ -546,11 +552,14 @@ public class WalkieService extends Service {
             setStatus("Could not join the channel");
             return;
         }
-        // The relay hands over the last "tried to talk" note when we subscribe. Nothing depends on it.
-        try {
-            c.subscribe(protocol.missedTopic, 1);
-        } catch (Exception e) {
-            Diag.add("Could not listen for missed calls: " + e.getClass().getSimpleName());
+        // The relay hands over the last "tried to talk" note, and the last reply to ours, when we subscribe.
+        // Nothing depends on either, so each is tried on its own.
+        for (String extra : new String[]{protocol.missedTopic, protocol.seenTopic}) {
+            try {
+                c.subscribe(extra, 1);
+            } catch (Exception e) {
+                Diag.add("Could not listen for missed calls: " + e.getClass().getSimpleName());
+            }
         }
     }
 
@@ -569,11 +578,13 @@ public class WalkieService extends Service {
         long now = System.currentTimeMillis();
         if (now - lastNoteLeft < Missed.REPEAT_MS) return true; // the one from a moment ago is still there
         try {
-            MqttMessage m = new MqttMessage(pr.seal(Protocol.KNOCK, me, nextSeq(), name, null, 0));
+            MqttMessage m = new MqttMessage(pr.seal(Protocol.KNOCK, me, nextSeq(), name, null, 0, now));
             m.setQos(1);
             m.setRetained(true);
             c.publish(pr.missedTopic, m);
             lastNoteLeft = now;
+            // Remembered so a reply can be matched to this call, even if the app is restarted before it comes.
+            getSharedPreferences("walkie", MODE_PRIVATE).edit().putLong("knockAt", now).apply();
             Diag.add("Left a note for whoever connects next");
             return true;
         } catch (Exception e) {
@@ -596,12 +607,21 @@ public class WalkieService extends Service {
         Diag.add("Someone tried to talk while nobody was on");
         lastHeard = line;
         buzz();
+        postNote(2, line);
+        // The person who tried is told as soon as this is on screen: now if the app is open, otherwise when it opens.
+        if (listener != null) tellSeen(p.time);
+        else pendingSeen = p.time;
+        changed();
+    }
+
+    /** A quiet notification for a missed call or a reply to one. */
+    private void postNote(int id, String line) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         NotificationChannel quietly = new NotificationChannel("missed", L.t("Missed"), NotificationManager.IMPORTANCE_DEFAULT);
         quietly.setSound(null, null);
         quietly.enableVibration(false);
         nm.createNotificationChannel(quietly);
-        nm.notify(2, new Notification.Builder(this, "missed")
+        nm.notify(id, new Notification.Builder(this, "missed")
                 .setSmallIcon(R.drawable.ic_radio)
                 .setColor(Theme.ACCENT)
                 .setContentTitle(L.t("Squawk"))
@@ -610,6 +630,48 @@ public class WalkieService extends Service {
                         PendingIntent.FLAG_IMMUTABLE))
                 .setAutoCancel(true)
                 .build());
+    }
+
+    /** The time of a missed call that is waiting to be answered with "seen" once the app is opened. */
+    private volatile long pendingSeen;
+
+    /** Lets whoever tried to talk know it was seen. Kept on the relay for them, like the note itself. */
+    private void tellSeen(long knockTime) {
+        getSystemService(NotificationManager.class).cancel(2); // it has been seen
+        new Thread(() -> {
+            MqttClient c = client;
+            Protocol pr = protocol;
+            if (c == null || pr == null || !c.isConnected()) {
+                pendingSeen = knockTime; // try again when the app is next opened
+                return;
+            }
+            try {
+                MqttMessage m = new MqttMessage(pr.seal(Protocol.SEEN, me, nextSeq(), name, Missed.pack(knockTime), 8));
+                m.setQos(1);
+                m.setRetained(true);
+                c.publish(pr.seenTopic, m);
+                Diag.add("Told them their missed call was seen");
+            } catch (Exception e) {
+                Diag.add("Could not tell them it was seen: " + e.getClass().getSimpleName());
+            }
+        }, "walkie-seen").start();
+    }
+
+    private void receiveSeen(MqttMessage message) {
+        Protocol pr = protocol;
+        Protocol.Packet p = pr == null ? null : pr.open(message.getPayload());
+        if (p == null || p.type != Protocol.SEEN || p.sender == me) return;
+        SharedPreferences prefs = getSharedPreferences("walkie", MODE_PRIVATE);
+        long call = Missed.unpack(p.audio);
+        if (call == 0 || call != prefs.getLong("knockAt", 0)) return; // about someone else's call
+        long now = System.currentTimeMillis();
+        if (!Missed.worthShowing(p.time, now, prefs.getLong("seenShown", 0), p.name, name)) return;
+        prefs.edit().putLong("seenShown", p.time).apply();
+        String line = Missed.seenLine(Friends.decode(prefs.getString("friends", "")).shown(p.name));
+        Diag.add("Someone saw that we tried to talk");
+        lastHeard = line;
+        buzz();
+        postNote(3, line);
         changed();
     }
 

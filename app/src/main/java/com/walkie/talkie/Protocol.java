@@ -24,6 +24,8 @@ final class Protocol {
     static final byte REACT = 6; // a quick emoji reaction; older versions treat it as a sign of life
     /** "I tried to talk and nobody was on". Only ever sent on missedTopic, which older versions never read. */
     static final byte KNOCK = 7;
+    /** "I saw your missed call". Carries the time of that call; only ever sent on seenTopic. */
+    static final byte SEEN = 8;
 
     private static final int NONCE = 12;
     private static final int MAX_PACKET = 8192;
@@ -43,6 +45,8 @@ final class Protocol {
     final String topic;
     /** Where a "tried to talk" note is kept for whoever connects next. Separate, so older versions never see it. */
     final String missedTopic;
+    /** Where the reply to a missed-call note is kept for whoever left it. */
+    final String seenTopic;
     /** Four characters shown on screen: phones that can hear each other show the same ones. */
     final String code;
     private static final String CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -62,6 +66,7 @@ final class Protocol {
         for (int i = 0; i < 16; i++) t.append(String.format("%02x", digest[i] & 0xff));
         topic = t.toString();
         missedTopic = topic + "/missed";
+        seenTopic = topic + "/seen";
 
         sha.update("code".getBytes(StandardCharsets.UTF_8));
         byte[] check = sha.digest(raw);

@@ -532,6 +532,20 @@ public class UnitTests {
         check(Missed.line("Pipi", noteDay, noteDay).startsWith("Missed: Pipi tried to talk at ")
                 && Missed.line("Pipi", noteDay - 3 * 24 * 3600_000L, noteDay).contains(" tried to talk on "),
                 "the missed line says the time, or the date when it was not today");
+        check(note.seenTopic.startsWith(note.topic + "/") && !note.seenTopic.equals(note.missedTopic),
+                "the reply topic is its own, beside the channel and the missed-note topic");
+        long callAt = 1_234_567_890_123L;
+        Protocol.Packet reply = note.open(note.seal(Protocol.SEEN, 9L, 2, "Sean", Missed.pack(callAt), 8));
+        check(reply != null && reply.type == Protocol.SEEN && Missed.unpack(reply.audio) == callAt,
+                "a reply carries the time of the call it answers");
+        check(Missed.unpack(null) == 0 && Missed.unpack(new byte[3]) == 0 && Missed.unpack(new byte[0]) == 0,
+                "bytes that are not a time unpack as nothing");
+        check(Missed.seenLine("Sean").equals("Seen: Sean saw you tried to talk"), "the reply line");
+        L.use(L.SPANISH, "es");
+        check(L.t("Seen: Sean saw you tried to talk").equals("Visto: Sean vio que intentaste hablar")
+                && !L.t("When they see it, a note goes back to you the same way.").startsWith("When"),
+                "reply words in Spanish");
+        L.use(L.ENGLISH, "en");
         L.use(L.SPANISH, "es");
         check(L.t("Missed: Pipi tried to talk at 2:31 AM").equals("Perdido: Pipi intentó hablar a las 2:31 AM")
                 && L.t("Missed: Pipi tried to talk on 12/10/26").equals("Perdido: Pipi intentó hablar el 12/10/26")

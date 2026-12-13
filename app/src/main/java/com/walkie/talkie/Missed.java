@@ -34,6 +34,21 @@ final class Missed {
         return others == 0 && joinedAt > 0 && now - joinedAt >= SETTLE_MS;
     }
 
+    /** The time of a missed call, as the eight bytes a reply carries so the right person can match it. */
+    static byte[] pack(long sentAt) {
+        return java.nio.ByteBuffer.allocate(8).putLong(sentAt).array();
+    }
+
+    /** The time a reply refers to, or 0 if the bytes are not a time. */
+    static long unpack(byte[] bytes) {
+        return bytes != null && bytes.length == 8 ? java.nio.ByteBuffer.wrap(bytes).getLong() : 0;
+    }
+
+    /** "Seen: Pipi saw you tried to talk": the reply to a missed call. Short, it must fit the radio screen. */
+    static String seenLine(String who) {
+        return "Seen: " + who + " saw you tried to talk";
+    }
+
     /** "Missed: Pipi tried to talk at 2:31 AM", or the date instead of the time when it was not today. Kept short: it must fit the radio screen. */
     static String line(String who, long sentAt, long now) {
         Calendar a = Calendar.getInstance();
