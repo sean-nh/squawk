@@ -13,6 +13,10 @@
 - **My clips** (Funny sounds > My clips) are short recordings you make yourself, at most six of three
   seconds each. They are kept on the phone only, in Squawk's private storage, and are sent to the
   channel (encrypted like any voice) only when you tap one. You can delete them in the same place.
+- If you talk while nobody else is connected, Squawk leaves one small note on the relay, encrypted with the
+  channel key like everything else (it holds your call sign and the time, no voice). The next person to
+  connect is told you tried, and the next note replaces it. The relay cannot read it. Notes older than three
+  days are ignored.
 - Now and then Squawk asks GitHub which version is newest, so it can tell you when an update is ready.
   The request carries no account, name, channel or password; GitHub, like any website, can see the
   phone's IP address. Turn it off under **Options > Tell me when a newer Squawk is ready**.

@@ -331,15 +331,28 @@ public class WalkieService extends Service {
     }
 
     /** Tells the sender how many others were on when the message went out. */
-    private void noteSent(boolean wentQuiet) {
+    private void noteSent(boolean wentQuiet, boolean spoke) {
         if (lastHeard.startsWith("Connection lost")) return; // not everything went out: do not say "Sent"
         int others = online().size();
         String note = wentQuiet ? "Stopped by itself because it was quiet"
                 : others == 0 ? "Sent, but nobody else is on right now"
                 : others == 1 ? "Sent. 1 other person is on" : "Sent. " + others + " other people are on";
         if (!lastHeard.startsWith("Sent")) heardBeforeNote = lastHeard;
+        showNote(note);
+        // Nobody to hear it: leave a note so the next person to connect is told you tried.
+        if (spoke && Missed.nobodyOn(others, joinedAt, System.currentTimeMillis())) {
+            new Thread(() -> {
+                if (leaveNote() && lastHeard.equals(note) && !wentQuiet) {
+                    showNote("Sent. They will be told you tried");
+                }
+            }, "walkie-note").start();
+        }
+    }
+
+    /** Shows a note on the "last heard" line; after a few seconds the line goes back to what it said before. */
+    private void showNote(String note) {
         lastHeard = note;
-        // After a few seconds the line goes back to what it said before.
+        changed();
         main.postDelayed(() -> {
             if (lastHeard.equals(note)) {
                 lastHeard = heardBeforeNote;
@@ -430,7 +443,10 @@ public class WalkieService extends Service {
 
                 @Override
                 public void messageArrived(String topic, MqttMessage message) {
-                    if (client == c) receive(message.getPayload());
+                    if (client != c) return;
+                    Protocol pr = protocol;
+                    if (pr != null && topic.equals(pr.missedTopic)) receiveMissed(message);
+                    else receive(message.getPayload());
                 }
 
                 @Override
@@ -528,7 +544,73 @@ public class WalkieService extends Service {
         } catch (Exception e) {
             Diag.add("Could not join the channel: " + e.getClass().getSimpleName());
             setStatus("Could not join the channel");
+            return;
         }
+        // The relay hands over the last "tried to talk" note when we subscribe. Nothing depends on it.
+        try {
+            c.subscribe(protocol.missedTopic, 1);
+        } catch (Exception e) {
+            Diag.add("Could not listen for missed calls: " + e.getClass().getSimpleName());
+        }
+    }
+
+    // ---- "tried to talk" notes ----
+
+    private volatile long lastNoteLeft;
+
+    /**
+     * Leaves a small encrypted note on the relay, kept for whoever connects next. Returns true if it is there.
+     * Runs on the caller's thread, which waits for the relay to confirm.
+     */
+    private boolean leaveNote() {
+        MqttClient c = client;
+        Protocol pr = protocol;
+        if (c == null || pr == null || !c.isConnected()) return false;
+        long now = System.currentTimeMillis();
+        if (now - lastNoteLeft < Missed.REPEAT_MS) return true; // the one from a moment ago is still there
+        try {
+            MqttMessage m = new MqttMessage(pr.seal(Protocol.KNOCK, me, nextSeq(), name, null, 0));
+            m.setQos(1);
+            m.setRetained(true);
+            c.publish(pr.missedTopic, m);
+            lastNoteLeft = now;
+            Diag.add("Left a note for whoever connects next");
+            return true;
+        } catch (Exception e) {
+            Diag.add("Could not leave a note: " + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    private void receiveMissed(MqttMessage message) {
+        Protocol pr = protocol;
+        Protocol.Packet p = pr == null ? null : pr.open(message.getPayload());
+        if (p == null || p.type != Protocol.KNOCK || p.sender == me) return; // an empty or foreign payload is nothing
+        long now = System.currentTimeMillis();
+        SharedPreferences prefs = getSharedPreferences("walkie", MODE_PRIVATE);
+        if (!Missed.worthShowing(p.time, now, prefs.getLong("missedSeen", 0), p.name, name)) return;
+        // A note that arrives live, from someone we can see is on, means they got through after all.
+        if (!message.isRetained() && online().contains(p.name)) return;
+        prefs.edit().putLong("missedSeen", p.time).apply();
+        String line = Missed.line(Friends.decode(prefs.getString("friends", "")).shown(p.name), p.time, now);
+        Diag.add("Someone tried to talk while nobody was on");
+        lastHeard = line;
+        buzz();
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        NotificationChannel quietly = new NotificationChannel("missed", L.t("Missed"), NotificationManager.IMPORTANCE_DEFAULT);
+        quietly.setSound(null, null);
+        quietly.enableVibration(false);
+        nm.createNotificationChannel(quietly);
+        nm.notify(2, new Notification.Builder(this, "missed")
+                .setSmallIcon(R.drawable.ic_radio)
+                .setColor(Theme.ACCENT)
+                .setContentTitle(L.t("Squawk"))
+                .setContentText(L.t(line))
+                .setContentIntent(PendingIntent.getActivity(this, 3, new Intent(this, MainActivity.class),
+                        PendingIntent.FLAG_IMMUTABLE))
+                .setAutoCancel(true)
+                .build());
+        changed();
     }
 
     void disconnect() {
@@ -974,7 +1056,7 @@ public class WalkieService extends Service {
                 }
                 send(Protocol.END, null, 0);
                 playQueue.offer(new byte[0]);
-                if (turn == talkTurn) noteSent(false);
+                if (turn == talkTurn) noteSent(false, true);
             } catch (InterruptedException ignored) {
                 // Disconnecting.
             } finally {
@@ -1064,6 +1146,7 @@ public class WalkieService extends Service {
         AutoStop quietCheck = settings.getBoolean("tapToTalk", false) && settings.getBoolean("autoStop", true)
                 ? new AutoStop() : null;
         boolean wentQuiet = false;
+        boolean spoke = false; // an accidental tap on a quiet room should not leave a note
         try {
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             mic = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE,
@@ -1079,6 +1162,7 @@ public class WalkieService extends Service {
                     break;
                 }
                 float raw = rawLoudness(pcm, n); // before any voice effect, which would change it
+                if (raw >= AutoStop.SPEECH) spoke = true;
                 effect.apply(pcm, n);
                 for (int i = 0; i < n; i++) out[i] = Protocol.encode(pcm[i]);
                 send(Protocol.AUDIO, out, n);
@@ -1095,7 +1179,7 @@ public class WalkieService extends Service {
             setStatus("Microphone unavailable");
         } finally {
             if (mic != null) mic.release();
-            if (sent && turn == talkTurn) noteSent(wentQuiet);
+            if (sent && turn == talkTurn) noteSent(wentQuiet, spoke);
             if (sent && radioClicks() && turn == talkTurn) ownClick();
             if (turn == talkTurn) {
                 talking = false;

@@ -77,6 +77,10 @@ To lock someone out, pick a new family password, update the relay login, and tel
 - With **Tap to start and stop talking**, Squawk stops by itself if you go quiet for about six seconds
   (switch off under Options). The first time you connect it asks once, with one tap, to keep running
   with the screen off. **Keep the screen on** is an Options choice for a phone propped on a table.
+- **Missed calls.** If you talk when nobody else is connected, Squawk leaves a small encrypted note on the
+  relay. The next person to connect gets a notification ("Missed: Isaias tried to talk at 3:12 PM") and a
+  line on the radio screen. Both phones need 6.9 or newer, and the phone must open Squawk to find the
+  note: an app that is closed cannot be reached.
 - The invite page switches to Spanish on Spanish phones.
 - **Radio clicks** play when a voice starts and ends. **Volume-down or the headset button** can talk.
 - **Joke of the day**, a **random call sign** button, a day streak, and a banner when a newer Squawk is ready.
@@ -87,7 +91,7 @@ To lock someone out, pick a new family password, update the relay login, and tel
 - Messages stamped more than 5 minutes off are ignored, so keep phones on automatic time.
 - Volume is the phone's media volume. Music is turned down while someone talks.
 - One person is heard at a time. A transmission stops after 60 seconds.
-- You only hear messages sent while you are connected.
+- You only hear voices sent while you are connected (a missed-call note is the one thing left waiting).
 - A phone uses about 1 MB of data per minute while talking and 0.5 MB while listening.
   With two phones, 1 GB of relay traffic is roughly 10 hours of talking a month.
 - If messages stop arriving with the screen off, tap **Battery settings** on the setup screen and

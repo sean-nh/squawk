@@ -503,6 +503,42 @@ public class UnitTests {
                 && L.t("Squawk 6.9 is ready: tap to get it").contains("6.9 está listo"), "6.8 numbered phrases in Spanish");
         L.use(L.ENGLISH, "en");
 
+        // "Tried to talk" notes left for whoever connects next.
+        Protocol note = new Protocol("family", "bluehorseriverlamp");
+        check(note.missedTopic.startsWith(note.topic + "/") && !note.missedTopic.equals(note.topic),
+                "the missed-note topic sits beside the channel topic, never on it");
+        long sentAt = 1_000_000_000_000L;
+        byte[] noteBytes = note.seal(Protocol.KNOCK, 5L, 1, "Isaias", null, 0, sentAt);
+        Protocol.Packet knock = note.open(noteBytes);
+        check(knock != null && knock.type == Protocol.KNOCK && knock.name.equals("Isaias") && knock.time == sentAt
+                && knock.audio.length == 0, "a note seals and opens with its name and time");
+        check(new Protocol("family", "somethingelse").open(noteBytes) == null, "a note is unreadable with another password");
+        check(note.open(new byte[0]) == null, "an emptied (cleared) note opens as nothing");
+        long noteNow = sentAt + 3_600_000L;
+        check(Missed.worthShowing(sentAt, noteNow, 0, "Isaias", "Sean"), "a note from someone else is shown");
+        check(!Missed.worthShowing(sentAt, noteNow, 0, "sean", "Sean"), "your own note is not shown to you");
+        check(!Missed.worthShowing(sentAt, noteNow, sentAt, "Isaias", "Sean"), "a note already shown is not shown again");
+        check(Missed.worthShowing(sentAt + 1, noteNow, sentAt, "Isaias", "Sean"), "a newer note is shown");
+        check(!Missed.worthShowing(sentAt, sentAt + Missed.MAX_AGE_MS + 1, 0, "Isaias", "Sean"), "a note over three days old is dropped");
+        check(Missed.worthShowing(sentAt, sentAt + Missed.MAX_AGE_MS, 0, "Isaias", "Sean"), "a note just under three days old is kept");
+        check(!Missed.worthShowing(noteNow + Missed.SKEW_MS + 1, noteNow, 0, "Isaias", "Sean"), "a note from the future is dropped");
+        check(Missed.worthShowing(noteNow + Missed.SKEW_MS, noteNow, 0, "Isaias", "Sean"), "a little clock difference is allowed");
+        check(!Missed.worthShowing(sentAt, noteNow, 0, "", "Sean") && !Missed.worthShowing(sentAt, noteNow, 0, null, "Sean"),
+                "a note without a name is dropped");
+        check(Missed.nobodyOn(0, noteNow - Missed.SETTLE_MS, noteNow) && !Missed.nobodyOn(0, noteNow - Missed.SETTLE_MS + 1, noteNow)
+                && !Missed.nobodyOn(1, noteNow - 60_000, noteNow) && !Missed.nobodyOn(0, 0, noteNow),
+                "nobody-is-on is only believed a few seconds after joining");
+        long noteDay = java.util.Calendar.getInstance().getTimeInMillis();
+        check(Missed.line("Pipi", noteDay, noteDay).startsWith("Missed: Pipi tried to talk at ")
+                && Missed.line("Pipi", noteDay - 3 * 24 * 3600_000L, noteDay).contains(" tried to talk on "),
+                "the missed line says the time, or the date when it was not today");
+        L.use(L.SPANISH, "es");
+        check(L.t("Missed: Pipi tried to talk at 2:31 AM").equals("Perdido: Pipi intentó hablar a las 2:31 AM")
+                && L.t("Missed: Pipi tried to talk on 12/10/26").equals("Perdido: Pipi intentó hablar el 12/10/26")
+                && !L.t("Sent. They will be told you tried").startsWith("Sent.")
+                && !L.t("Missed").equals("Missed"), "missed-note words in Spanish");
+        L.use(L.ENGLISH, "en");
+
         System.out.println(failed == 0 ? "ALL UNIT TESTS PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

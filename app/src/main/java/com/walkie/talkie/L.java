@@ -217,10 +217,20 @@ final class L {
         p("Could not save: clips are full", "No se pudo guardar: los clips están llenos");
         r("Saved as Clip (\\d+)", m -> "Guardado como Clip " + m.group(1));
         p("Sent, but nobody else is on right now", "Enviado, pero no hay nadie más en línea ahora");
+        p("Sent. They will be told you tried", "Enviado. Se les avisará que lo intentaste");
+        p("Missed", "Perdidas");
+        r("Missed: (.+) tried to talk at (.*)", m -> "Perdido: " + m.group(1) + " intentó hablar a las " + m.group(2));
+        r("Missed: (.+) tried to talk on (.*)", m -> "Perdido: " + m.group(1) + " intentó hablar el " + m.group(2));
         p("Sent. 1 other person is on", "Enviado. 1 persona más está en línea");
         r("Sent\\. (\\d+) other people are on", m -> "Enviado. " + m.group(1) + " personas más están en línea");
         p("My clips are kept only on this phone, and sent only when you tap one.",
                 "Mis clips se guardan solo en este teléfono y se envían solo cuando tocas uno.");
+        p("If you talk when nobody else is on, a small encrypted note that you tried is left on the relay, "
+                + "so the next person to connect can be told.",
+                "Si hablas cuando no hay nadie más en línea, se deja en el relé una pequeña nota cifrada de que lo "
+                + "intentaste, para avisar a la siguiente persona que se conecte.");
+        p("The relay cannot read it, and the next note replaces it.",
+                "El relé no puede leerla, y la siguiente nota la reemplaza.");
         p("Squawk asks GitHub now and then which version is newest.",
                 "Squawk le pregunta a GitHub de vez en cuando cuál es la versión más nueva.");
         p("Nothing about you is sent.", "No se envía nada sobre ti.");
