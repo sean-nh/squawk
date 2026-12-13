@@ -74,6 +74,10 @@ To lock someone out, pick a new family password, update the relay login, and tel
 - **My clips** (Funny sounds > My clips) keeps up to six three-second recordings of your own to send
   like a voice. Name them, listen back, delete them one by one.
 - **Quiet hours** (Options) keep voices from playing or buzzing at night; they wait for Replay.
+- With **Tap to start and stop talking**, Squawk stops by itself if you go quiet for about six seconds
+  (switch off under Options). The first time you connect it asks once, with one tap, to keep running
+  with the screen off. **Keep the screen on** is an Options choice for a phone propped on a table.
+- The invite page switches to Spanish on Spanish phones.
 - **Radio clicks** play when a voice starts and ends. **Volume-down or the headset button** can talk.
 - **Joke of the day**, a **random call sign** button, a day streak, and a banner when a newer Squawk is ready.
 - The app is in English and Spanish (Options > Language / Idioma).
