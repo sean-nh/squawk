@@ -331,10 +331,11 @@ public class WalkieService extends Service {
     }
 
     /** Tells the sender how many others were on when the message went out. */
-    private void noteSent() {
+    private void noteSent(boolean wentQuiet) {
         if (lastHeard.startsWith("Connection lost")) return; // not everything went out: do not say "Sent"
         int others = online().size();
-        String note = others == 0 ? "Sent, but nobody else is on right now"
+        String note = wentQuiet ? "Stopped by itself because it was quiet"
+                : others == 0 ? "Sent, but nobody else is on right now"
                 : others == 1 ? "Sent. 1 other person is on" : "Sent. " + others + " other people are on";
         if (!lastHeard.startsWith("Sent")) heardBeforeNote = lastHeard;
         lastHeard = note;
@@ -877,6 +878,13 @@ public class WalkieService extends Service {
         }
     }
 
+    private static float rawLoudness(short[] pcm, int length) {
+        if (length == 0) return 0;
+        long sum = 0;
+        for (int i = 0; i < length; i++) sum += Math.abs((int) pcm[i]);
+        return Math.min(1f, sum / (float) length / 6000f);
+    }
+
     private static float loudness(byte[] ulaw, int length) {
         if (length == 0) return 0;
         long sum = 0;
@@ -966,7 +974,7 @@ public class WalkieService extends Service {
                 }
                 send(Protocol.END, null, 0);
                 playQueue.offer(new byte[0]);
-                if (turn == talkTurn) noteSent();
+                if (turn == talkTurn) noteSent(false);
             } catch (InterruptedException ignored) {
                 // Disconnecting.
             } finally {
@@ -1052,6 +1060,10 @@ public class WalkieService extends Service {
         SharedPreferences settings = getSharedPreferences("walkie", MODE_PRIVATE);
         Voice effect = new Voice(settings.getInt("voice", 0));
         boolean sent = false;
+        // Only tap-to-talk can be forgotten: hold-to-talk stops when the finger lifts.
+        AutoStop quietCheck = settings.getBoolean("tapToTalk", false) && settings.getBoolean("autoStop", true)
+                ? new AutoStop() : null;
+        boolean wentQuiet = false;
         try {
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             mic = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE,
@@ -1066,19 +1078,24 @@ public class WalkieService extends Service {
                     lastHeard = "Connection lost: not everything was sent";
                     break;
                 }
+                float raw = rawLoudness(pcm, n); // before any voice effect, which would change it
                 effect.apply(pcm, n);
                 for (int i = 0; i < n; i++) out[i] = Protocol.encode(pcm[i]);
                 send(Protocol.AUDIO, out, n);
                 sent = true;
                 level = loudness(out, n);
                 changed();
+                if (quietCheck != null && quietCheck.shouldStop(raw)) {
+                    wentQuiet = true;
+                    break;
+                }
             }
             send(Protocol.END, null, 0);
         } catch (RuntimeException e) {
             setStatus("Microphone unavailable");
         } finally {
             if (mic != null) mic.release();
-            if (sent && turn == talkTurn) noteSent();
+            if (sent && turn == talkTurn) noteSent(wentQuiet);
             if (sent && radioClicks() && turn == talkTurn) ownClick();
             if (turn == talkTurn) {
                 talking = false;

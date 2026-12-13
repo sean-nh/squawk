@@ -443,6 +443,9 @@ public class MainActivity extends Activity {
         CheckBox tap = check("Tap to start and stop talking", tapToTalk());
         tap.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("tapToTalk", on).apply());
         options.addView(tap, spaced(4));
+        CheckBox autoStop = check("Stop by itself if I forget to tap again", prefs.getBoolean("autoStop", true));
+        autoStop.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("autoStop", on).apply());
+        options.addView(autoStop, spaced(4));
         CheckBox boost = check("Boost quiet voices", prefs.getBoolean("boost", true));
         boost.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("boost", on).apply());
         options.addView(boost, spaced(4));
@@ -1258,8 +1261,9 @@ public class MainActivity extends Activity {
                 .setMessage("Voices, call signs and locations are encrypted on your phone. Only people with the "
                         + "same password can read them.\n\nThe relay that passes messages on can see your internet "
                         + "address and when you talk, not what you say or where you are.\n\nYour location is sent "
-                        + "only when you tap Send location and confirm.\n\nNothing is recorded to storage. The last "
-                        + "few messages stay in memory until you leave.\n\nThe call signs you meet, the pictures you "
+                        + "only when you tap Send location and confirm.\n\nNothing you hear is recorded to storage. The last "
+                        + "few messages stay in memory until you leave. The only recordings kept are the clips you "
+                        + "make yourself in My clips.\n\nThe call signs you meet, the pictures you "
                         + "give them and the channels you save are kept on this phone only. Options > Forget the "
                         + "people I have met clears the list.\n\nA report is sent only when you tap Send a "
                         + "report and pick where it goes.\n\nMy clips are kept only on this phone, and sent "

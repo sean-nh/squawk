@@ -64,7 +64,21 @@ To lock someone out, pick a new family password, update the relay login, and tel
   volume-down button talk. The button works only while Squawk is open on screen.
 - Phones that can hear each other show the same four-character **CODE** at the top. If the codes
   differ, retype the family password. Capitals in the channel name don't matter.
-- Put version 5.0 on every phone. Phones older than 4.0 cannot hear it at all.
+- **Simple mode** (Options, or ticked when joining by a link) shows just the big talk button, a Mute
+  button and a More menu, with a big "Name is talking" banner. It can also tap to talk, talk from
+  anywhere around the button, and connect by itself when the app opens.
+- **New password for everyone** (More menu, or Invite) makes a fresh password and link; only people who
+  tap the new link stay. Everyone needs version 6.5 or newer for that.
+- **Nicknames and pictures** are private to your phone: tap a person's badge.
+- **My voice** (Options) changes how others hear you: Robot, Chipmunk, Deep voice, Cave echo or Old radio.
+- **My clips** (Funny sounds > My clips) keeps up to six three-second recordings of your own to send
+  like a voice. Name them, listen back, delete them one by one.
+- **Quiet hours** (Options) keep voices from playing or buzzing at night; they wait for Replay.
+- **Radio clicks** play when a voice starts and ends. **Volume-down or the headset button** can talk.
+- **Joke of the day**, a **random call sign** button, a day streak, and a banner when a newer Squawk is ready.
+- The app is in English and Spanish (Options > Language / Idioma).
+- Put version 6.5 or newer on every phone for the newest features. Voices, sounds, clips and voice effects
+  also work with older versions.
 - **Leave** disconnects. Nothing plays or records during a phone call.
 - Messages stamped more than 5 minutes off are ignored, so keep phones on automatic time.
 - Volume is the phone's media volume. Music is turned down while someone talks.

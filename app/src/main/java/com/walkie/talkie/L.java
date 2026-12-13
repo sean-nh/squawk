@@ -168,6 +168,8 @@ final class L {
         p("A name, e.g. Big laugh", "Un nombre, ej. Gran risa");
         p("Skip", "Omitir");
         p("Listen", "Escuchar");
+        p("Stop by itself if I forget to tap again", "Parar solo si me olvido de tocar otra vez");
+        p("Stopped by itself because it was quiet", "Se detuvo solo porque había silencio");
         p("Delete clips...", "Borrar clips...");
         p("Delete which clip?", "¿Cuál clip borrar?");
         p("Delete all of them", "Borrar todos");
@@ -492,6 +494,9 @@ final class L {
         p("Your location is sent only when you tap Send location and confirm.",
                 "Tu ubicación se envía solo cuando tocas Enviar ubicación y confirmas.");
         p("Nothing is recorded to storage.", "Nada se graba en el almacenamiento.");
+        p("Nothing you hear is recorded to storage.", "Nada de lo que oyes se graba en el almacenamiento.");
+        p("The only recordings kept are the clips you make yourself in My clips.",
+                "Las únicas grabaciones que se guardan son los clips que tú mismo haces en Mis clips.");
         p("The last few messages stay in memory until you leave.", "Los últimos mensajes quedan en la memoria hasta que salgas.");
         p("The call signs you meet, the pictures you give them and the channels you save are kept on this phone only.",
                 "Los nombres de radio que conoces, las imágenes que les das y los canales que guardas se quedan solo en este celular.");

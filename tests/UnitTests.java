@@ -452,7 +452,32 @@ public class UnitTests {
         named.deleteAll();
         check(named.slots().isEmpty() && named.name(second).equals("Clip 2"), "delete all also forgets names");
 
+        // tap-to-talk stops by itself when someone goes quiet
+        AutoStop stopper = new AutoStop();
+        boolean stoppedEarly = false;
+        for (int i = 0; i < 20; i++) stoppedEarly |= stopper.shouldStop(0.3f); // talking
+        for (int i = 0; i < AutoStop.QUIET_AFTER_SPEECH - 1; i++) stoppedEarly |= stopper.shouldStop(0.0f);
+        check(!stoppedEarly && stopper.shouldStop(0.0f), "stops six seconds after the speaker goes quiet");
+        AutoStop pause = new AutoStop();
+        for (int i = 0; i < 10; i++) pause.shouldStop(0.3f);
+        for (int i = 0; i < AutoStop.QUIET_AFTER_SPEECH - 5; i++) pause.shouldStop(0.0f);
+        check(!pause.shouldStop(0.2f), "a short pause does not stop it");
+        boolean afterPause = false;
+        for (int i = 0; i < AutoStop.QUIET_AFTER_SPEECH - 1; i++) afterPause |= pause.shouldStop(0.001f);
+        check(!afterPause && pause.shouldStop(0.001f), "the quiet count starts again after speech");
+        AutoStop never = new AutoStop();
+        boolean early = false;
+        for (int i = 0; i < AutoStop.QUIET_AT_START - 1; i++) early |= never.shouldStop(0.005f);
+        check(!early && never.shouldStop(0.005f), "stops after twelve seconds if nobody ever spoke");
+        AutoStop loudRoom = new AutoStop();
+        boolean loudStops = false;
+        for (int i = 0; i < 2000; i++) loudStops |= loudRoom.shouldStop(0.05f);
+        check(!loudStops, "a continuous sound never stops it (the 60 second limit still applies)");
+
         L.use(L.SPANISH, "es");
+        check(!L.t("Stop by itself if I forget to tap again").equals("Stop by itself if I forget to tap again")
+                && !L.t("Stopped by itself because it was quiet").equals("Stopped by itself because it was quiet"),
+                "auto-stop words in Spanish");
         String[] more = {"New password for everyone?", "Make new password", "New password ready", "Not now", "Share link",
                 "Give a nickname", "Only you see it, on this phone. Leave it empty to use their own name.",
                 "This makes a new password and a new link. Only people who tap the new link stay with you. "

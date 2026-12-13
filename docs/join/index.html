@@ -13,21 +13,60 @@
         padding:18px;border-radius:14px;margin:22px 0 10px}
   a.small{color:#ffb300}
   p{color:#bbb} .fine{font-size:14px;color:#888}
+  button.lang{background:none;border:1px solid #444;color:#ffb300;border-radius:8px;padding:4px 10px;font:14px system-ui,sans-serif;cursor:pointer}
 </style>
 </head>
 <body>
 <main>
   <h1>SQUAWK</h1>
-  <p>You are invited to a walkie-talkie channel.</p>
-  <a class="big" id="open" href="#">Open Squawk and join</a>
-  <p>Don't have the app yet? The button takes you to the download. Install it, then come back to this
+  <p data-t="invited">You are invited to a walkie-talkie channel.</p>
+  <a class="big" id="open" href="#" data-t="open">Open Squawk and join</a>
+  <p data-t="noapp">Don't have the app yet? The button takes you to the download. Install it, then come back to this
      page and tap the button again.</p>
-  <p><a class="small" href="https://github.com/sean-nh/squawk/releases/latest/download/Squawk.apk">Download Squawk for Android</a></p>
-  <p class="fine">The password for the channel is inside this link's address after the # sign. Browsers do not
+  <p><a class="small" data-t="download" href="https://github.com/sean-nh/squawk/releases/latest/download/Squawk.apk">Download Squawk for Android</a></p>
+  <p class="fine" data-t="fine">The password for the channel is inside this link's address after the # sign. Browsers do not
      send that part to any website, and this page does not store or send it anywhere.</p>
-  <p class="fine" id="bad" hidden>This link looks incomplete. Ask your friend to send it again.</p>
+  <p class="fine" id="bad" data-t="bad" hidden>This link looks incomplete. Ask your friend to send it again.</p>
+  <p><button class="lang" id="lang" type="button">Español</button></p>
 </main>
 <script>
+  var text = {
+    en: {
+      title: 'Join on Squawk',
+      invited: 'You are invited to a walkie-talkie channel.',
+      open: 'Open Squawk and join',
+      noapp: "Don't have the app yet? The button takes you to the download. Install it, then come back to this page and tap the button again.",
+      download: 'Download Squawk for Android',
+      fine: "The password for the channel is inside this link's address after the # sign. Browsers do not send that part to any website, and this page does not store or send it anywhere.",
+      bad: 'This link looks incomplete. Ask your friend to send it again.',
+      other: 'Español'
+    },
+    es: {
+      title: 'Únete en Squawk',
+      invited: 'Te invitaron a un canal de radio (walkie-talkie).',
+      open: 'Abrir Squawk y unirme',
+      noapp: '¿Todavía no tienes la app? El botón te lleva a la descarga. Instálala, vuelve a esta página y toca el botón otra vez.',
+      download: 'Descargar Squawk para Android',
+      fine: 'La contraseña del canal está dentro de la dirección de este enlace, después del signo #. Los navegadores no envían esa parte a ningún sitio web, y esta página no la guarda ni la envía a ninguna parte.',
+      bad: 'Este enlace parece incompleto. Pídele a tu amigo que te lo mande otra vez.',
+      other: 'English'
+    }
+  };
+  var current = /^es/i.test(navigator.language || '') ? 'es' : 'en';
+  function show() {
+    var t = text[current];
+    document.documentElement.lang = current;
+    document.title = t.title;
+    var parts = document.querySelectorAll('[data-t]');
+    for (var i = 0; i < parts.length; i++) parts[i].textContent = t[parts[i].getAttribute('data-t')];
+    document.getElementById('lang').textContent = t.other;
+  }
+  document.getElementById('lang').onclick = function () {
+    current = current === 'es' ? 'en' : 'es';
+    show();
+  };
+  show();
+
   var k = (location.hash.match(/^#k=([A-Za-z0-9_-]{8,400})$/) || [])[1];
   var open = document.getElementById('open');
   if (!k) {
