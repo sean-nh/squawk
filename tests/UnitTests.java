@@ -430,6 +430,41 @@ public class UnitTests {
         check(clips.load(3) == null, "a damaged oversized clip is ignored");
         clips.deleteAll();
         check(clips.slots().isEmpty(), "delete all clips");
+        // names
+        Clips named = new Clips(java.nio.file.Files.createTempDirectory("c4").toFile());
+        int first = named.save(hum, 8000), second = named.save(hum, 8000);
+        check(named.name(first).equals("Clip 1") && named.name(second).equals("Clip 2"), "clips start with plain names");
+        named.setName(first, "Big laugh");
+        check(named.name(first).equals("Big laugh") && named.name(second).equals("Clip 2"), "a clip can be named");
+        named.setName(first, "   ");
+        check(named.name(first).equals("Clip 1"), "an empty name goes back to the plain one");
+        named.setName(first, "A very long name that goes on and on");
+        check(named.name(first).length() <= Clips.NAME_MAX && named.name(first).startsWith("A very long"), "names are cut short");
+        named.setName(first, "line\none\ttwo");
+        check(!named.name(first).contains("\n") && !named.name(first).contains("\t"), "names have no line breaks");
+        named.setName(first, "Abuela 😂 jaja");
+        check(named.name(first).equals("Abuela 😂 jaja"), "names keep accents and emoji");
+        named.delete(first);
+        int again2 = named.save(hum, 8000);
+        check(again2 == first && named.name(again2).equals("Clip 1"), "a reused slot does not keep the old name");
+        named.setName(5, "ghost");
+        check(named.name(5).equals("Clip 5") && named.slots().size() == 2, "naming a missing clip does nothing");
+        named.deleteAll();
+        check(named.slots().isEmpty() && named.name(second).equals("Clip 2"), "delete all also forgets names");
+
+        L.use(L.SPANISH, "es");
+        String[] more = {"New password for everyone?", "Make new password", "New password ready", "Not now", "Share link",
+                "Give a nickname", "Only you see it, on this phone. Leave it empty to use their own name.",
+                "This makes a new password and a new link. Only people who tap the new link stay with you. "
+                        + "Anyone you do not send it to is left out.", "Name your clip", "Delete which clip?",
+                "Hidden until the next version", "Connect first, then make a new password"};
+        boolean moreSpanish = true;
+        for (String s : more) if (L.t(s).equals(s)) moreSpanish = false;
+        check(moreSpanish, "password, nickname and clip-name words in Spanish");
+        check(L.t("Nickname for Pipi").equals("Apodo para Pipi") && L.t("🔥 3 days in a row").equals("🔥 3 días seguidos")
+                && L.t("Everyone needs the newest Squawk (v6.9).").equals("Todos necesitan el Squawk más nuevo (v6.9)."),
+                "numbered and named phrases in Spanish");
+        L.use(L.ENGLISH, "en");
 
         L.use(L.SPANISH, "es");
         String[] fresh = {"Quiet hours", "Joke of the day", "Another one", "My clips", "Delete my clips", "Clips deleted",

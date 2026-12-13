@@ -139,6 +139,41 @@ final class L {
         p("Vibrate when someone talks", "Vibrar cuando alguien habla");
         p("Volume-down or headset button talks", "El botón de bajar volumen o el de los audífonos habla");
         p("Radio clicks when a voice starts and ends", "Clics de radio cuando empieza y termina una voz");
+        // ---- passwords, nicknames, streaks and clips (added with 6.9) ----
+        p("Connect first, then make a new password", "Conéctate primero y luego crea una contraseña nueva");
+        p("With a separate relay password, type a new passphrase on the setup screen and tell everyone",
+                "Con una contraseña de relé aparte, escribe una contraseña nueva en la pantalla de inicio y avísales a todos");
+        p("New password for everyone?", "¿Contraseña nueva para todos?");
+        p("This makes a new password and a new link.", "Esto crea una contraseña nueva y un enlace nuevo.");
+        p("Only people who tap the new link stay with you.", "Solo se quedan contigo quienes toquen el enlace nuevo.");
+        p("Anyone you do not send it to is left out.", "Quien no reciba el enlace se queda fuera.");
+        r("Everyone needs the newest Squawk \\(v(.*)\\)\\.", m -> "Todos necesitan el Squawk más nuevo (v" + m.group(1) + ").");
+        p("Make new password", "Crear contraseña nueva");
+        p("New password ready", "Contraseña nueva lista");
+        p("You are on the new password now.", "Ya estás con la contraseña nueva.");
+        p("Send the new link to the people you want to keep.", "Envía el enlace nuevo a quienes quieras conservar.");
+        p("You can send it again later with Invite.", "Puedes enviarlo otra vez después con Invitar.");
+        p("Not now", "Ahora no");
+        p("Share link", "Compartir enlace");
+        p("Pick a picture", "Elegir una imagen");
+        p("Give a nickname", "Poner un apodo");
+        p("A nickname, e.g. Grandpa", "Un apodo, ej. Abuelo");
+        r("Nickname for (.+)", m -> "Apodo para " + m.group(1));
+        p("Only you see it, on this phone.", "Solo tú lo ves, en este teléfono.");
+        p("Leave it empty to use their own name.", "Déjalo vacío para usar su propio nombre.");
+        r("🔥 (\\d+) days in a row", m -> "🔥 " + m.group(1) + " días seguidos");
+        r("🔥(\\d+)d · (.*)", m -> "🔥" + m.group(1) + "d · " + t(m.group(2)));
+        p("Hidden until the next version", "Oculto hasta la próxima versión");
+        p("Name your clip", "Ponle nombre al clip");
+        p("A name, e.g. Big laugh", "Un nombre, ej. Gran risa");
+        p("Skip", "Omitir");
+        p("Listen", "Escuchar");
+        p("Delete clips...", "Borrar clips...");
+        p("Delete which clip?", "¿Cuál clip borrar?");
+        p("Delete all of them", "Borrar todos");
+        p("Clip deleted", "Clip borrado");
+        p("Saved", "Guardado");
+        p("Keep the screen on while Squawk is open", "Mantener la pantalla encendida mientras Squawk esté abierto");
         // ---- 6.8 ----
         p("New password for everyone", "Contraseña nueva para todos");
         p("New password", "Contraseña nueva");

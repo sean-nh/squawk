@@ -14,6 +14,7 @@ import java.util.List;
 final class Clips {
     static final int MAX = 6;
     static final int SECONDS = 3;
+    static final int NAME_MAX = 16;
     static final int RATE = 8000;
     /** What the clip was too quiet to keep. */
     static final int SILENT = -2, FULL = -1;
@@ -51,6 +52,7 @@ final class Clips {
             bytes[i] = Protocol.encode((short) Math.max(-32768, Math.min(32767, Math.round(pcm[i] * gain))));
         }
         if (!dir.isDirectory() && !dir.mkdirs()) return FULL;
+        nameFile(slot).delete(); // a new clip starts with no name
         try (FileOutputStream out = new FileOutputStream(file(slot))) {
             out.write(bytes);
         } catch (IOException e) {
@@ -81,10 +83,55 @@ final class Clips {
     }
 
     void delete(int slot) {
-        if (slot >= 1 && slot <= MAX) file(slot).delete();
+        if (slot >= 1 && slot <= MAX) {
+            file(slot).delete();
+            nameFile(slot).delete();
+        }
     }
 
     void deleteAll() {
-        for (int i = 1; i <= MAX; i++) file(i).delete();
+        for (int i = 1; i <= MAX; i++) delete(i);
+    }
+
+    private File nameFile(int slot) {
+        return new File(dir, "clip" + slot + ".name");
+    }
+
+    /** What the clip is called: the name its owner gave it, or "Clip 3". */
+    String name(int slot) {
+        File f = nameFile(slot);
+        if (slot >= 1 && slot <= MAX && f.isFile() && f.length() > 0 && f.length() < 200) {
+            try (FileInputStream in = new FileInputStream(f)) {
+                byte[] bytes = new byte[(int) f.length()];
+                int got = 0;
+                while (got < bytes.length) {
+                    int r = in.read(bytes, got, bytes.length - got);
+                    if (r < 0) break;
+                    got += r;
+                }
+                String saved = new String(bytes, 0, got, java.nio.charset.StandardCharsets.UTF_8).trim();
+                if (!saved.isEmpty()) return saved;
+            } catch (IOException ignored) {
+                // Fall back to the plain name.
+            }
+        }
+        return "Clip " + slot;
+    }
+
+    /** Gives a clip a name of up to {@link #NAME_MAX} characters. An empty name goes back to "Clip 3". */
+    void setName(int slot, String name) {
+        if (slot < 1 || slot > MAX || !file(slot).isFile()) return;
+        String clean = name == null ? "" : Safety.cleanName(name.replace('\n', ' ').replace('\t', ' '));
+        if (clean.equals("?") && (name == null || !name.contains("?"))) clean = "";
+        if (clean.length() > NAME_MAX) clean = clean.substring(0, NAME_MAX).trim();
+        if (clean.isEmpty()) {
+            nameFile(slot).delete();
+            return;
+        }
+        try (FileOutputStream out = new FileOutputStream(nameFile(slot))) {
+            out.write(clean.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            nameFile(slot).delete();
+        }
     }
 }

@@ -228,7 +228,7 @@ public class MainActivity extends Activity {
                     .setPositiveButton("Join", (d, w) -> {
                         SharedPreferences.Editor e = prefs.edit().putBoolean("simple", easy.isChecked())
                                 .putBoolean("autoConnect", true); // an invite means: open the app and you are on
-                        if (easy.isChecked()) e.putBoolean("tapToTalk", true);
+                        if (easy.isChecked()) e.putBoolean("tapToTalk", true).putBoolean("keepOn", true);
                         e.apply();
                         joinWith(key, who.getText().toString(), relayKey);
                     })
@@ -434,6 +434,12 @@ public class MainActivity extends Activity {
         CheckBox auto = check("Connect by itself when I open Squawk", prefs.getBoolean("autoConnect", false));
         auto.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("autoConnect", on).apply());
         options.addView(auto, spaced(4));
+        CheckBox stayOn = check("Keep the screen on while Squawk is open", prefs.getBoolean("keepOn", false));
+        stayOn.setOnCheckedChangeListener((b, on) -> {
+            prefs.edit().putBoolean("keepOn", on).apply();
+            applyKeepOn();
+        });
+        options.addView(stayOn, spaced(4));
         CheckBox tap = check("Tap to start and stop talking", tapToTalk());
         tap.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("tapToTalk", on).apply());
         options.addView(tap, spaced(4));
@@ -873,6 +879,12 @@ public class MainActivity extends Activity {
         upgrade.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13 * fontScale());
         upgrade.setVisibility(View.GONE);
         upgrade.setOnClickListener(b -> openLatest());
+        upgrade.setOnLongClickListener(b -> { // hold to hide it until the next version
+            prefs.edit().putString("hiddenFor", prefs.getString("newest", "")).apply();
+            showUpgrade();
+            toast("Hidden until the next version");
+            return true;
+        });
 
         LinearLayout reactions = buildReactions(compact ? 36 : 46);
         reactionRow = reactions;
@@ -1310,9 +1322,9 @@ public class MainActivity extends Activity {
         Clips clips = clips();
         List<Integer> slots = clips.slots();
         List<String> items = new ArrayList<>();
-        for (int slot : slots) items.add("▶ Clip " + slot);
+        for (int slot : slots) items.add("▶ " + clips.name(slot));
         items.add(slots.size() >= Clips.MAX ? "Clips are full: delete some to record more" : "● Record a new clip (3 seconds)");
-        if (!slots.isEmpty()) items.add("Delete my clips");
+        if (!slots.isEmpty()) items.add("Delete clips...");
         new Dlg(this)
                 .setTitle("My clips")
                 .setItems(items.toArray(new String[0]), (dialog, which) -> {
@@ -1325,6 +1337,27 @@ public class MainActivity extends Activity {
                             recordClip();
                         }
                     } else {
+                        deleteClips();
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    /** Pick one clip to delete, or all of them. */
+    private void deleteClips() {
+        Clips clips = clips();
+        List<Integer> slots = clips.slots();
+        List<String> items = new ArrayList<>();
+        for (int slot : slots) items.add(clips.name(slot));
+        items.add("Delete all of them");
+        new Dlg(this)
+                .setTitle("Delete which clip?")
+                .setItems(items.toArray(new String[0]), (dialog, which) -> {
+                    if (which < slots.size()) {
+                        clips().delete(slots.get(which));
+                        toast("Clip deleted");
+                    } else {
                         new Dlg(this)
                                 .setTitle("Delete all your clips?")
                                 .setMessage("They are only on this phone. This cannot be undone.")
@@ -1336,8 +1369,31 @@ public class MainActivity extends Activity {
                                 .show();
                     }
                 })
-                .setNegativeButton("Close", null)
+                .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    /** After recording: give the clip a name, so it is easy to find among the others. */
+    private void askClipName(int slot) {
+        EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setHint(L.t("A name, e.g. Big laugh"));
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Clips.NAME_MAX)});
+        LinearLayout box = column();
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        box.addView(name);
+        AlertDialog dialog = new Dlg(this)
+                .setTitle("Name your clip")
+                .setView(box)
+                .setNegativeButton("Skip", null)
+                .setNeutralButton("Listen", null)
+                .setPositiveButton("Save", (d, w) -> {
+                    clips().setName(slot, name.getText().toString());
+                    toast("Saved");
+                })
+                .show();
+        // Listen plays it back here and keeps the dialog open.
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> Preview.play(clips().load(slot)));
     }
 
     /** Records three seconds from the microphone and keeps it as a clip. */
@@ -1390,7 +1446,7 @@ public class MainActivity extends Activity {
                 } else if (slot == Clips.FULL) {
                     toast("Could not save: clips are full");
                 } else {
-                    toast("Saved as Clip " + slot);
+                    askClipName(slot);
                 }
             });
         }, "squawk-clip").start();
@@ -1421,7 +1477,8 @@ public class MainActivity extends Activity {
     private void showUpgrade() {
         if (upgrade == null) return;
         String newest = prefs.getString("newest", "");
-        boolean show = prefs.getBoolean("checkUpdates", true) && Update.isNewer(newest, appVersion());
+        boolean show = prefs.getBoolean("checkUpdates", true) && Update.isNewer(newest, appVersion())
+                && !newest.equals(prefs.getString("hiddenFor", ""));
         upgrade.setVisibility(show ? View.VISIBLE : View.GONE);
         if (show) upgrade.setText(L.t("Squawk " + newest + " is ready: tap to get it"));
     }
@@ -1606,7 +1663,7 @@ public class MainActivity extends Activity {
             String days = "🔥 " + streak + (simple() ? " days in a row" : "d");
             idle = simple() ? idle + "\n" + days : days + " · " + idle;
         }
-        last.setText(L.t(heard.isEmpty() ? (connected ? idle : "") : heard));
+        last.setText(L.t(heard.isEmpty() ? (connected ? idle : "") : nicked(heard)));
         last.setTextColor(muted || heard.startsWith("Media volume") ? Theme.RED : Theme.MUTED);
         showMute(muted);
         showUpgrade();
@@ -1703,6 +1760,25 @@ public class MainActivity extends Activity {
         last.setTextSize(TypedValue.COMPLEX_UNIT_DIP, (on ? 17 : 12) * fontScale());
         last.setSingleLine(!on);
         status.setTextSize(TypedValue.COMPLEX_UNIT_DIP, (on ? 16 : 13) * fontScale());
+    }
+
+    /** For a phone propped up on a table: the screen stays lit, so the big button is always there. */
+    private void applyKeepOn() {
+        if (prefs.getBoolean("keepOn", false)) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    /** "Last heard: Pipi at 2:31 AM" with the nickname given to Pipi, if there is one. */
+    private String nicked(String heard) {
+        String lead = "Last heard: ";
+        int at = heard.lastIndexOf(" at ");
+        if (!heard.startsWith(lead) || at < lead.length()) return heard;
+        String who = heard.substring(lead.length(), at);
+        String shown = friends.shown(who);
+        return shown.equals(who) ? heard : lead + shown + heard.substring(at);
     }
 
     private void showMore() {
@@ -2092,6 +2168,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         ticker.postDelayed(tick, 2000);
+        applyKeepOn();
         checkForUpdate();
         if (reportSent) {
             reportSent = false;

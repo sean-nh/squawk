@@ -136,6 +136,7 @@ public class WalkieService extends Service {
     private volatile String status = "Not connected";
     private volatile String speaker;
     private volatile String lastHeard = "";
+    private volatile String heardBeforeNote = "";
     private volatile int heardCount; // valid packets from others since connecting
     private volatile long joinedAt; // when we last joined the channel, 0 if not
     private boolean warnedNoEcho;
@@ -331,9 +332,19 @@ public class WalkieService extends Service {
 
     /** Tells the sender how many others were on when the message went out. */
     private void noteSent() {
+        if (lastHeard.startsWith("Connection lost")) return; // not everything went out: do not say "Sent"
         int others = online().size();
-        lastHeard = others == 0 ? "Sent, but nobody else is on right now"
+        String note = others == 0 ? "Sent, but nobody else is on right now"
                 : others == 1 ? "Sent. 1 other person is on" : "Sent. " + others + " other people are on";
+        if (!lastHeard.startsWith("Sent")) heardBeforeNote = lastHeard;
+        lastHeard = note;
+        // After a few seconds the line goes back to what it said before.
+        main.postDelayed(() -> {
+            if (lastHeard.equals(note)) {
+                lastHeard = heardBeforeNote;
+                changed();
+            }
+        }, 8000);
     }
 
     List<String> online() {
