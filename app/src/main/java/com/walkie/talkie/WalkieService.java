@@ -63,8 +63,11 @@ public class WalkieService extends Service {
     private static final int RATE = 8000;
     private static final int CHUNK = RATE / 5; // 200 ms, which stays under relay limits of 10 messages a second
     private static final int MAX_TALK_CHUNKS = 300; // 60 s
-    private static final long HERE_EVERY_MS = 20_000;
-    private static final long GONE_AFTER_MS = 50_000;
+    // Every message wakes the mobile radio, which costs more battery than anything else Squawk does while idle,
+    // so the "I am here" message is sent only every 40 s. Phones on older versions wait 50 s before they call
+    // someone gone, so they still see us; from this version on, 100 s is waited.
+    private static final long HERE_EVERY_MS = 40_000;
+    private static final long GONE_AFTER_MS = 100_000;
     private static final int MAX_PEERS = 64;
     private static final long HELLO_GAP_MS = 3_000;
     private static final int MIN_CUSHION = 2; // chunks held before playing, against uneven networks
@@ -477,7 +480,9 @@ public class WalkieService extends Service {
             o.setAutomaticReconnect(true);
             o.setMaxReconnectDelay(15_000);
             o.setCleanSession(true);
-            o.setKeepAliveInterval(30);
+            // The "I am here" message every 40 s already keeps the connection busy, so the relay's own check
+            // only needs to catch a dead connection: 60 s means it is dropped after 90 s of silence.
+            o.setKeepAliveInterval(60);
             o.setMaxInflight(200);
             o.setHttpsHostnameVerificationEnabled(true);
 
@@ -887,9 +892,9 @@ public class WalkieService extends Service {
 
     private void beacon() {
         if (!running) return;
-        if (!warnedNoEcho && joinedAt > 0 && echoCount == 0 && System.currentTimeMillis() - joinedAt > 45_000) {
+        if (!warnedNoEcho && joinedAt > 0 && echoCount == 0 && System.currentTimeMillis() - joinedAt > 30_000) {
             warnedNoEcho = true;
-            Diag.add("No echo of my own messages after 45 s: the relay may be blocking this channel");
+            Diag.add("No echo of my own messages after 30 s: the relay may be blocking this channel");
         }
         new Thread(() -> send(Protocol.HERE, null, 0)).start();
         changed();
@@ -1023,7 +1028,10 @@ public class WalkieService extends Service {
         try {
             while (running) {
                 long asked = SystemClock.elapsedRealtime();
-                byte[] chunk = playQueue.poll(800, TimeUnit.MILLISECONDS);
+                // A voice arriving ends the wait at once. While nothing is playing, there is nothing to look at
+                // often, and waking every 0.8 s all day keeps the processor from resting.
+                boolean idle = !playing && speaker == null && !replaying;
+                byte[] chunk = playQueue.poll(idle ? 5000 : 800, TimeUnit.MILLISECONDS);
                 if (chunk == null || chunk.length == 0) {
                     if (playing) {
                         boolean over = chunk != null && !muted && !replaying;
