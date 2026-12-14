@@ -51,6 +51,11 @@ final class Missed {
 
     /** "Missed: Pipi tried to talk at 2:31 AM", or the date instead of the time when it was not today. Kept short: it must fit the radio screen. */
     static String line(String who, long sentAt, long now) {
+        return "Missed: " + who + " tried to talk " + stamp(sentAt, now);
+    }
+
+    /** "at 2:31 AM" for today, "on 12/3/26" for any other day. */
+    static String stamp(long sentAt, long now) {
         Calendar a = Calendar.getInstance();
         a.setTimeInMillis(sentAt);
         Calendar b = Calendar.getInstance();
@@ -58,7 +63,7 @@ final class Missed {
         boolean today = a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
         Date when = new Date(sentAt);
         return today
-                ? "Missed: " + who + " tried to talk at " + DateFormat.getTimeInstance(DateFormat.SHORT).format(when)
-                : "Missed: " + who + " tried to talk on " + DateFormat.getDateInstance(DateFormat.SHORT).format(when);
+                ? "at " + DateFormat.getTimeInstance(DateFormat.SHORT).format(when)
+                : "on " + DateFormat.getDateInstance(DateFormat.SHORT).format(when);
     }
 }

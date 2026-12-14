@@ -82,8 +82,14 @@ To lock someone out, pick a new family password, update the relay login, and tel
   line on the radio screen. Once they have it on screen, you get "Seen: Isaias saw you tried to talk" back.
   Both phones need 7.0 or newer (6.9 can leave and receive notes but not send the reply), and the phone must open Squawk to find the note: an app that is closed
   cannot be reached.
-- **Check my sound** (Options, or More in Simple mode) shows a live microphone meter, plays a test tone and\r\n  shows the volume and connection, so a bad microphone, speaker or volume is easy to spot.
-- When nobody is on, the screen says when a friend was last on. Updating is a short step-by-step guide, and\r\n  after an update a **What's new** note shows once.
+- **Voice messages.** Talk when nobody is on and what you said (up to 20 seconds) is kept on the relay, encrypted, as a
+  voice message. It plays when the other person opens Squawk, and is removed from the relay as soon as it has played.
+  A second message left before the first is heard is added to it. Switch off under **Options > Leave a voice message
+  when nobody is on**. Both phones need 7.2 or newer.
+- **Check my sound** (Options, or More in Simple mode) shows a live microphone meter, plays a test tone and
+  shows the volume and connection, so a bad microphone, speaker or volume is easy to spot.
+- When nobody is on, the screen says when a friend was last on. Updating is a short step-by-step guide, and
+  after an update a **What's new** note shows once.
 - The invite page switches to Spanish on Spanish phones.
 - **Radio clicks** play when a voice starts and ends. **Volume-down or the headset button** can talk.
 - **Joke of the day**, a **random call sign** button, a day streak, and a banner when a newer Squawk is ready.

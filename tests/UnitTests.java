@@ -574,7 +574,7 @@ public class UnitTests {
         check(!WhatsNew.notes("7.1").isEmpty() && WhatsNew.notes("1.0").isEmpty(), "what's new: notes only for versions that have them");
         check(WhatsNew.shouldShow("7.0", "7.1", true) && WhatsNew.shouldShow("", "7.1", true)
                 && !WhatsNew.shouldShow("7.1", "7.1", true) && !WhatsNew.shouldShow("", "7.1", false)
-                && !WhatsNew.shouldShow("7.0", "7.2", true), "what's new: shown once, to people who have used Squawk, for versions with notes");
+                && !WhatsNew.shouldShow("7.0", "7.3", true), "what's new: shown once, to people who have used Squawk, for versions with notes");
         Friends lastOn = new Friends();
         lastOn.seen("Isaias", 1_000_000L);
         lastOn.seen("Pipi", 2_000_000L);
@@ -610,6 +610,72 @@ public class UnitTests {
         check(all71 && L.t("Volume: 4 of 15").equals("Volumen: 4 de 15"), "7.1 words in Spanish, every sentence of every message");
         L.use(L.ENGLISH, "en");
 
+        // ---- voice messages (7.2) ----
+        check(a.voiceTopic.equals(a.topic + "/voice") && !a.voiceTopic.equals(a.missedTopic) && !a.voiceTopic.equals(a.seenTopic)
+                && !a.voiceTopic.equals(wrongPass.voiceTopic), "voice topic: its own, per channel, never the live one");
+        Voicemail.Tape tape = new Voicemail.Tape();
+        byte[] tapeBit = new byte[1600];
+        java.util.Arrays.fill(tapeBit, (byte) 7);
+        tape.add(tapeBit, 1600);
+        check(!tape.worthLeaving() && tape.length() == 1600, "voice message: a stray tap is not worth leaving");
+        for (int i = 0; i < 3; i++) tape.add(tapeBit, 1600);
+        check(tape.worthLeaving() && tape.bytes().length == 6400 && tape.bytes()[0] == 7, "voice message: half a second or more is");
+        for (int i = 0; i < 400; i++) tape.add(tapeBit, 1600);
+        check(tape.length() == Voicemail.MAX_BYTES && tape.bytes().length == 160000, "voice message: only the first 20 seconds are kept");
+        byte[] vFirst = new byte[4000];
+        byte[] vSecond = new byte[5000];
+        java.util.Arrays.fill(vFirst, (byte) 1);
+        java.util.Arrays.fill(vSecond, (byte) 2);
+        byte[] vBoth = Voicemail.combine(vFirst, vSecond);
+        check(vBoth.length == 4000 + 2666 + 5000 && vBoth[0] == 1 && vBoth[3999] == 1 && vBoth[vBoth.length - 1] == 2
+                && Voicemail.combine(null, vSecond) == vSecond && Voicemail.combine(new byte[0], vSecond) == vSecond,
+                "voice message: a second one is added after the first with a pause");
+        byte[] longFirst = new byte[150000];
+        byte[] longSecond = new byte[30000];
+        java.util.Arrays.fill(longFirst, (byte) 1);
+        java.util.Arrays.fill(longSecond, (byte) 2);
+        byte[] cut = Voicemail.combine(longFirst, longSecond);
+        check(cut.length == Voicemail.MAX_BYTES && cut[cut.length - 1] == 2 && cut[0] == 1, "voice message: when too long, the oldest part is dropped");
+        java.util.List<byte[]> pieces = Voicemail.chunks(new byte[3500], 1600);
+        check(pieces.size() == 3 && pieces.get(0).length == 1600 && pieces.get(2).length == 300 && Voicemail.chunks(new byte[0], 1600).isEmpty(),
+                "voice message: cut into player-sized pieces");
+        check(Voicemail.playable(new byte[8000]) && !Voicemail.playable(new byte[100]) && !Voicemail.playable(null)
+                && !Voicemail.playable(new byte[Voicemail.MAX_BYTES + 1]), "voice message: only believable lengths play");
+        long vNow = new java.util.GregorianCalendar(2026, 11, 13, 15, 0).getTimeInMillis();
+        String vToday = Voicemail.line("Isaias", vNow - 3600_000L, vNow);
+        String vOld = Voicemail.line("Isaias", vNow - 2 * 86400_000L, vNow);
+        check(vToday.startsWith("Voice message from Isaias at ") && vOld.startsWith("Voice message from Isaias on ")
+                && vToday.length() < 45 && vOld.length() < 45, "voice message: the screen line, short enough for the radio screen");
+        check(Missed.line("Isaias", vNow - 3600_000L, vNow).equals("Missed: Isaias tried to talk " + Missed.stamp(vNow - 3600_000L, vNow)),
+                "missed call line is unchanged by the shared time text");
+        // A real 20 vSecond message, sealed and opened, must pass the big limit but not the small live one.
+        byte[] vSpeech = new byte[Voicemail.MAX_BYTES];
+        for (int i = 0; i < vSpeech.length; i++) vSpeech[i] = Protocol.encode((short) (4000 * Math.sin(i / 7.0)));
+        byte[] sealedVoice = a.seal(Protocol.VOICE, 42L, 1, "Isaias", vSpeech, vSpeech.length, 1_000_000L);
+        Protocol.Packet voiceBack = b.open(sealedVoice, Voicemail.MAX_PACKET);
+        check(sealedVoice.length <= Voicemail.MAX_PACKET && voiceBack != null && voiceBack.type == Protocol.VOICE
+                && voiceBack.name.equals("Isaias") && voiceBack.time == 1_000_000L && java.util.Arrays.equals(voiceBack.audio, vSpeech),
+                "voice message: 20 seconds seal and open intact");
+        check(b.open(sealedVoice) == null && wrongPass.open(sealedVoice, Voicemail.MAX_PACKET) == null,
+                "voice message: refused as live audio, and unreadable without the password");
+        byte[] tampered = sealedVoice.clone();
+        tampered[tampered.length / 2] ^= 1;
+        check(b.open(tampered, Voicemail.MAX_PACKET) == null, "voice message: a changed byte is rejected");
+        check(Missed.worthShowing(vNow - 60_000L, vNow, 0, "Isaias", "Sean") && !Missed.worthShowing(vNow - 60_000L, vNow, vNow - 60_000L, "Isaias", "Sean")
+                && !Missed.worthShowing(vNow - 4 * 86400_000L, vNow, 0, "Isaias", "Sean"), "voice message: shown once, never when old");
+        check(!WhatsNew.notes("7.2").isEmpty() && WhatsNew.shouldShow("7.1", "7.2", true) && !WhatsNew.shouldShow("", "7.2", false),
+                "what's new for 7.2");
+        L.use(L.SPANISH, "es");
+        boolean all72 = true;
+        for (String line : WhatsNew.notes("7.2").split("\n")) if (L.t(line).equals(line)) { all72 = false; System.out.println("  not translated: " + line); }
+        for (String s : new String[]{"Sent. They can hear it later", "Leave a voice message when nobody is on",
+                "It also keeps what you said, up to 20 seconds, encrypted on the relay.",
+                "It is removed as soon as the other person hears it.", "You can turn this off in Options."}) {
+            if (L.t(s).equals(s)) { all72 = false; System.out.println("  not translated: " + s); }
+        }
+        check(all72 && L.t(vToday).startsWith("Mensaje de voz de Isaias a las ") && L.t(vOld).startsWith("Mensaje de voz de Isaias el "),
+                "7.2 words in Spanish, including the screen line");
+        L.use(L.ENGLISH, "en");
         System.out.println(failed == 0 ? "ALL UNIT TESTS PASSED" : failed + " FAILED");
         System.exit(failed == 0 ? 0 : 1);
     }

@@ -26,6 +26,8 @@ final class Protocol {
     static final byte KNOCK = 7;
     /** "I saw your missed call". Carries the time of that call; only ever sent on seenTopic. */
     static final byte SEEN = 8;
+    /** A voice message left for whoever connects next. Only ever sent on voiceTopic, which older versions never read. */
+    static final byte VOICE = 9;
 
     private static final int NONCE = 12;
     private static final int MAX_PACKET = 8192;
@@ -47,6 +49,8 @@ final class Protocol {
     final String missedTopic;
     /** Where the reply to a missed-call note is kept for whoever left it. */
     final String seenTopic;
+    /** Where a voice message is kept for whoever connects next, until it has been heard. */
+    final String voiceTopic;
     /** Four characters shown on screen: phones that can hear each other show the same ones. */
     final String code;
     private static final String CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -67,6 +71,7 @@ final class Protocol {
         topic = t.toString();
         missedTopic = topic + "/missed";
         seenTopic = topic + "/seen";
+        voiceTopic = topic + "/voice";
 
         sha.update("code".getBytes(StandardCharsets.UTF_8));
         byte[] check = sha.digest(raw);
@@ -105,7 +110,12 @@ final class Protocol {
 
     /** Returns null for anything that was not sealed with this channel's key. */
     Packet open(byte[] data) {
-        if (data == null || data.length <= NONCE + 16 || data.length > MAX_PACKET) return null;
+        return open(data, MAX_PACKET);
+    }
+
+    /** Like open, for the rare message that is allowed to be larger than a live packet. */
+    Packet open(byte[] data, int largest) {
+        if (data == null || data.length <= NONCE + 16 || data.length > largest) return null;
         try {
             Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
             c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, data, 0, NONCE));

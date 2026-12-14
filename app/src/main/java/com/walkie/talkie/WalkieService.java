@@ -192,6 +192,11 @@ public class WalkieService extends Service {
             pendingSeen = 0;
             tellSeen(call);
         }
+        Heard waiting = pendingVoice;
+        if (l != null && waiting != null) { // the screen is open now: play the voice message left for us
+            pendingVoice = null;
+            playVoicemail(waiting);
+        }
         changed();
     }
 
@@ -336,7 +341,7 @@ public class WalkieService extends Service {
     }
 
     /** Tells the sender how many others were on when the message went out. */
-    private void noteSent(boolean wentQuiet, boolean spoke) {
+    private void noteSent(boolean wentQuiet, boolean spoke, Voicemail.Tape tape) {
         if (lastHeard.startsWith("Connection lost")) return; // not everything went out: do not say "Sent"
         int others = online().size();
         String note = wentQuiet ? "Stopped by itself because it was quiet"
@@ -346,9 +351,14 @@ public class WalkieService extends Service {
         showNote(note);
         // Nobody to hear it: leave a note so the next person to connect is told you tried.
         if (spoke && Missed.nobodyOn(others, joinedAt, System.currentTimeMillis())) {
+            // What you said is kept too, so they can hear it and not only be told.
+            byte[] said = tape != null && tape.worthLeaving()
+                    && getSharedPreferences("walkie", MODE_PRIVATE).getBoolean("voicemail", true) ? tape.bytes() : null;
             new Thread(() -> {
-                if (leaveNote() && lastHeard.equals(note) && !wentQuiet) {
-                    showNote("Sent. They will be told you tried");
+                boolean left = leaveNote();
+                boolean heard = left && said != null && leaveVoice(said);
+                if (left && lastHeard.equals(note) && !wentQuiet) {
+                    showNote(heard ? "Sent. They can hear it later" : "Sent. They will be told you tried");
                 }
             }, "walkie-note").start();
         }
@@ -451,6 +461,7 @@ public class WalkieService extends Service {
                     if (client != c) return;
                     Protocol pr = protocol;
                     if (pr != null && topic.equals(pr.missedTopic)) receiveMissed(message);
+                    else if (pr != null && topic.equals(pr.voiceTopic)) receiveVoice(message);
                     else if (pr != null && topic.equals(pr.seenTopic)) receiveSeen(message);
                     else receive(message.getPayload());
                 }
@@ -554,7 +565,7 @@ public class WalkieService extends Service {
         }
         // The relay hands over the last "tried to talk" note, and the last reply to ours, when we subscribe.
         // Nothing depends on either, so each is tried on its own.
-        for (String extra : new String[]{protocol.missedTopic, protocol.seenTopic}) {
+        for (String extra : new String[]{protocol.missedTopic, protocol.seenTopic, protocol.voiceTopic}) {
             try {
                 c.subscribe(extra, 1);
             } catch (Exception e) {
@@ -675,6 +686,123 @@ public class WalkieService extends Service {
         changed();
     }
 
+    // ---- voice messages ----
+
+    private final Object voiceLock = new Object();
+    /** What this phone left on the relay that nobody has heard yet, so a second message can be added to it. */
+    private byte[] voiceLeft;
+    private long voiceLeftAt;
+    /** The newest voice message this session has taken in, so a reconnect does not bring it in again. */
+    private volatile long lastVoiceAt;
+    /** A voice message that arrived while the screen was off; it plays when the app is opened. */
+    private volatile Heard pendingVoice;
+
+    /** Keeps what was said on the relay for whoever connects next. Waits for the relay; returns true if it is there. */
+    private boolean leaveVoice(byte[] audio) {
+        MqttClient c = client;
+        Protocol pr = protocol;
+        if (c == null || pr == null || !c.isConnected()) return false;
+        synchronized (voiceLock) {
+            long now = System.currentTimeMillis();
+            // Added to one that is still waiting, so the second thing you say does not wipe out the first.
+            byte[] all = Voicemail.combine(now - voiceLeftAt < Voicemail.ADD_WINDOW_MS ? voiceLeft : null, audio);
+            try {
+                MqttMessage m = new MqttMessage(pr.seal(Protocol.VOICE, me, nextSeq(), name, all, all.length, now));
+                m.setQos(1);
+                m.setRetained(true);
+                c.publish(pr.voiceTopic, m);
+                voiceLeft = all;
+                voiceLeftAt = now;
+                Diag.add("Left a voice message for whoever connects next");
+                return true;
+            } catch (Exception e) {
+                Diag.add("Could not leave a voice message: " + e.getClass().getSimpleName());
+                return false;
+            }
+        }
+    }
+
+    /** Takes the message off the relay once it has been heard, so it is not kept and not played twice. */
+    private void clearVoice() {
+        new Thread(() -> {
+            MqttClient c = client;
+            Protocol pr = protocol;
+            if (c == null || pr == null || !c.isConnected()) return;
+            try {
+                MqttMessage m = new MqttMessage(new byte[0]);
+                m.setQos(1);
+                m.setRetained(true);
+                c.publish(pr.voiceTopic, m);
+                Diag.add("Removed the voice message from the relay");
+            } catch (Exception e) {
+                Diag.add("Could not remove the voice message: " + e.getClass().getSimpleName());
+            }
+        }, "walkie-voice-clear").start();
+    }
+
+    private void receiveVoice(MqttMessage message) {
+        Protocol pr = protocol;
+        byte[] data = message.getPayload();
+        if (pr == null) return;
+        if (data.length == 0) { // someone heard it and took it off the relay
+            synchronized (voiceLock) {
+                voiceLeft = null;
+            }
+            return;
+        }
+        Protocol.Packet p = pr.open(data, Voicemail.MAX_PACKET);
+        if (p == null || p.type != Protocol.VOICE || !Voicemail.playable(p.audio)) return;
+        if (p.sender == me || p.name.equalsIgnoreCase(name)) { // ours, still waiting on the relay: remembered, so a second message can be added to it
+            synchronized (voiceLock) {
+                voiceLeft = p.audio;
+                voiceLeftAt = p.time;
+            }
+            return;
+        }
+        long now = System.currentTimeMillis();
+        SharedPreferences prefs = getSharedPreferences("walkie", MODE_PRIVATE);
+        if (p.time <= lastVoiceAt || !Missed.worthShowing(p.time, now, prefs.getLong("voiceSeen", 0), p.name, name)) return;
+        // One that arrives live, from someone we can see is on, was also sent as normal speech.
+        if (!message.isRetained() && online().contains(p.name)) return;
+        lastVoiceAt = p.time;
+        String who = Friends.decode(prefs.getString("friends", "")).shown(p.name);
+        Heard h = new Heard();
+        h.from = p.sender;
+        h.name = who;
+        h.at = p.time;
+        h.chunks.addAll(Voicemail.chunks(p.audio, CHUNK));
+        synchronized (recent) {
+            recent.add(0, h);
+            if (recent.size() > KEPT_MESSAGES) recent.remove(KEPT_MESSAGES);
+        }
+        // The note that they tried usually arrived a moment ago, and has already buzzed.
+        long missedSeen = prefs.getLong("missedSeen", 0);
+        boolean told = missedSeen != 0 && p.time >= missedSeen && p.time - missedSeen < 2 * Missed.REPEAT_MS;
+        Diag.add("A voice message was left for us");
+        lastHeard = Voicemail.line(who, p.time, now);
+        if (!told) buzz();
+        if (listener == null || !playVoicemail(h)) {
+            postNote(2, lastHeard);
+            pendingVoice = h;
+        }
+        changed();
+    }
+
+    /** Plays a voice message that was left for us, and takes it off the relay. False if it could not be played now. */
+    private boolean playVoicemail(Heard h) {
+        int index;
+        synchronized (recent) {
+            index = recent.indexOf(h);
+        }
+        if (index < 0 || muted || inCall() || isQuiet() || !canReplay()) return false;
+        replay(index);
+        if (!replaying) return false;
+        getSystemService(NotificationManager.class).cancel(2); // it is being heard
+        getSharedPreferences("walkie", MODE_PRIVATE).edit().putLong("voiceSeen", h.at).apply();
+        clearVoice();
+        return true;
+    }
+
     void disconnect() {
         if (!running) {
             stopSelf();
@@ -704,6 +832,11 @@ public class WalkieService extends Service {
         }
         soundOn = false;
         lastHeard = "";
+        pendingVoice = null;
+        lastVoiceAt = 0;
+        synchronized (voiceLock) {
+            voiceLeft = null;
+        }
         pop = "";
         popUntil = 0;
         level = 0;
@@ -1102,6 +1235,7 @@ public class WalkieService extends Service {
         Thread previous = recorder;
         int turn = ++talkTurn;
         recorder = new Thread(() -> {
+            Voicemail.Tape tape = new Voicemail.Tape();
             try {
                 if (previous != null) previous.join(1000);
                 short[] pcm = source.get();
@@ -1110,6 +1244,7 @@ public class WalkieService extends Service {
                     int n = Math.min(CHUNK, pcm.length - from);
                     byte[] out = new byte[n];
                     for (int i = 0; i < n; i++) out[i] = Protocol.encode(pcm[from + i]);
+                    tape.add(out, n);
                     send(Protocol.AUDIO, out, n);
                     playQueue.offer(out);
                     level = loudness(out, n);
@@ -1118,7 +1253,7 @@ public class WalkieService extends Service {
                 }
                 send(Protocol.END, null, 0);
                 playQueue.offer(new byte[0]);
-                if (turn == talkTurn) noteSent(false, true);
+                if (turn == talkTurn) noteSent(false, true, tape);
             } catch (InterruptedException ignored) {
                 // Disconnecting.
             } finally {
@@ -1209,6 +1344,7 @@ public class WalkieService extends Service {
                 ? new AutoStop() : null;
         boolean wentQuiet = false;
         boolean spoke = false; // an accidental tap on a quiet room should not leave a note
+        Voicemail.Tape tape = new Voicemail.Tape(); // what was said, in case nobody is on to hear it
         try {
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             mic = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE,
@@ -1227,6 +1363,7 @@ public class WalkieService extends Service {
                 if (raw >= AutoStop.SPEECH) spoke = true;
                 effect.apply(pcm, n);
                 for (int i = 0; i < n; i++) out[i] = Protocol.encode(pcm[i]);
+                tape.add(out, n);
                 send(Protocol.AUDIO, out, n);
                 sent = true;
                 level = loudness(out, n);
@@ -1241,7 +1378,7 @@ public class WalkieService extends Service {
             setStatus("Microphone unavailable");
         } finally {
             if (mic != null) mic.release();
-            if (sent && turn == talkTurn) noteSent(wentQuiet, spoke);
+            if (sent && turn == talkTurn) noteSent(wentQuiet, spoke, tape);
             if (sent && radioClicks() && turn == talkTurn) ownClick();
             if (turn == talkTurn) {
                 talking = false;

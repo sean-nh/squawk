@@ -18,6 +18,9 @@
   connect is told you tried, and the next note replaces it. The relay cannot read it. Notes older than three
   days are ignored. When that person has seen it on screen, a note with their call sign and the time goes back
   to you the same way, so you know.
+- **Voice messages.** In the same situation Squawk also keeps what you said, at most 20 seconds, on the relay,
+  encrypted with the channel key (the relay cannot play it). It is removed as soon as the other person's phone has
+  played it; one that nobody plays is ignored after three days. Turn it off under **Options > Leave a voice message when nobody is on**.
 - Now and then Squawk asks GitHub which version is newest, so it can tell you when an update is ready.
   The request carries no account, name, channel or password; GitHub, like any website, can see the
   phone's IP address. Turn it off under **Options > Tell me when a newer Squawk is ready**.

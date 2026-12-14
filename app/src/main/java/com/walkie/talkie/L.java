@@ -219,6 +219,21 @@ final class L {
         p("Sent, but nobody else is on right now", "Enviado, pero no hay nadie más en línea ahora");
         p("Sent. They will be told you tried", "Enviado. Se les avisará que lo intentaste");
         p("Missed", "Perdidas");
+        // ---- voice messages (added with 7.2) ----
+        p("Sent. They can hear it later", "Enviado. Podrán oírlo después");
+        r("Voice message from (.+) at (.*)", m -> "Mensaje de voz de " + m.group(1) + " a las " + m.group(2));
+        r("Voice message from (.+) on (.*)", m -> "Mensaje de voz de " + m.group(1) + " el " + m.group(2));
+        p("Leave a voice message when nobody is on", "Dejar un mensaje de voz cuando no hay nadie");
+        p("It also keeps what you said, up to 20 seconds, encrypted on the relay.",
+                "También guarda lo que dijiste, hasta 20 segundos, cifrado en el relé.");
+        p("It is removed as soon as the other person hears it.", "Se borra en cuanto la otra persona lo oye.");
+        p("You can turn this off in Options.", "Puedes apagarlo en Opciones.");
+        p("• Talk when nobody is on, and what you said is kept for them as a voice message, up to 20 seconds.",
+                "• Habla cuando no hay nadie y lo que dijiste se guarda para ellos como mensaje de voz, hasta 20 segundos.");
+        p("• It plays when they open Squawk, and is removed as soon as it has played.",
+                "• Suena cuando abren Squawk y se borra en cuanto se reproduce.");
+        p("• You can turn it off in Options.", "• Puedes apagarlo en Opciones.");
+        p("• Both phones need to be up to date.", "• Ambos teléfonos deben estar al día.");
         // ---- last on, update steps, what's new and check my sound (added with 7.1) ----
         r("([^\\n]+) was last on ([^\\n]+)", m -> m.group(1) + " estuvo en línea " + translate(m.group(2)));
         p("Update Squawk", "Actualizar Squawk");

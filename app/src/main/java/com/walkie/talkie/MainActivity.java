@@ -448,6 +448,9 @@ public class MainActivity extends Activity {
         CheckBox autoStop = check("Stop by itself if I forget to tap again", prefs.getBoolean("autoStop", true));
         autoStop.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("autoStop", on).apply());
         options.addView(autoStop, spaced(4));
+        CheckBox leaveVoice = check("Leave a voice message when nobody is on", prefs.getBoolean("voicemail", true));
+        leaveVoice.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("voicemail", on).apply());
+        options.addView(leaveVoice, spaced(4));
         CheckBox boost = check("Boost quiet voices", prefs.getBoolean("boost", true));
         boost.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean("boost", on).apply());
         options.addView(boost, spaced(4));
@@ -1317,7 +1320,9 @@ public class MainActivity extends Activity {
                         + "only when you tap one.\n\nIf you talk when nobody else is on, a small encrypted note "
                         + "that you tried is left on the relay, so the next person to connect can be told. "
                         + "The relay cannot read it, and the next note replaces it. When they see it, a note goes "
-                        + "back to you the same way.\n\nSquawk asks GitHub now and then which version is newest. "
+                        + "back to you the same way.\n\nIt also keeps what you said, up to 20 seconds, encrypted on the "
+                        + "relay. It is removed as soon as the other person hears it. You can turn this off in "
+                        + "Options.\n\nSquawk asks GitHub now and then which version is newest. "
                         + "Nothing about you is sent. You can turn it off in Options.\n\nAnyone with the password can listen, talk "
                         + "and use any name. Share it only with people you trust.")
                 .setPositiveButton("OK", null)
